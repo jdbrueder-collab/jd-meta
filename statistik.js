@@ -24,22 +24,22 @@ function abrFehler(g) {
   const vergleichbar = !a.keinBericht && !a.ohnePos;
   const preis = {}; [...(f.korrigiertAus?.positionen || []), ...(f.positionen || [])].forEach(p => { const k = metaKey(p.artikel); if (k && nn(p.ep)) preis[k] = nn(p.ep); });
   const pos = !vergleichbar ? [] : a.zeilen.map(z => ({ k: z.k, a: z.a, m: ks ? z.vor : z.m })).filter(z => z.m < z.a && !ok[z.k]).map(z => ({ ...z, eur: r2((z.a - z.m) * (preis[z.k] || 0)) }));
-  return { vergleichbar: vergleichbar || !!bean, falsch: pos.length > 0 || !!bean, pos, bean, eur: r2(pos.reduce((s, p) => s + p.eur, 0)), behoben: !!ks && !ks.offen && vergleichbar && !a.fehlt.length };
+  return { vergleichbar: vergleichbar || !!bean, falsch: pos.length > 0 || !!bean, bestaetigt: !!bean || !!f.korrigiertAus || !!f.korrektur, pos, bean, eur: r2(pos.reduce((s, p) => s + p.eur, 0)), behoben: !!ks && !ks.offen && vergleichbar && !a.fehlt.length };
 }
 function abrechnungenAlle() {
   const r = new Map(); buchAuftraege().forEach(o => { const g = abrGruppe(o); if (g && !istTest(o) && !r.has(g.fid)) r.set(g.fid, { o, g }); });
   return [...r.values()];
 }
 function statistik(jahr) {
-  const namen = metaNamen(), zeilen = new Map(), posAlle = new Map(); let ohneVergleich = 0, gesamt = 0, falsch = 0;
+  const namen = metaNamen(), zeilen = new Map(), posAlle = new Map(); let ohneVergleich = 0, gesamt = 0, falsch = 0, bestaetigt = 0;
   abrechnungenAlle().filter(x => !jahr || new Date(x.g.f.datum || 0).getFullYear() === jahr).forEach(({ o, g }) => {
     gesamt++; const v = verfasserVon(g.fid), e = abrFehler(g);
-    const z = zeilen.get(v.key) || { key: v.key, name: v.key ? namen[v.key] || v.key : "Nicht zugeordnet", anzahl: 0, geprueft: 0, fehler: 0, eur: 0, sicher: 0, pos: {}, faelle: [] };
+    const z = zeilen.get(v.key) || { key: v.key, name: v.key ? namen[v.key] || v.key : "Nicht zugeordnet", anzahl: 0, geprueft: 0, fehler: 0, bestaetigt: 0, eur: 0, sicher: 0, pos: {}, faelle: [] };
     z.anzahl++; if (v.wie === "hand" || v.wie === "absender") z.sicher++;
-    if (!e.vergleichbar) ohneVergleich++; else { z.geprueft++; if (e.falsch) { z.fehler++; falsch++; z.eur = r2(z.eur + e.eur); z.faelle.push({ id: o.id, fid: g.fid, nr: o.nr, datum: g.f.datum, e }); e.pos.forEach(p => { z.pos[p.k] = (z.pos[p.k] || 0) + 1; posAlle.set(p.k, (posAlle.get(p.k) || 0) + 1); }); } }
+    if (!e.vergleichbar) ohneVergleich++; else { z.geprueft++; if (e.falsch) { z.fehler++; falsch++; if (e.bestaetigt) { z.bestaetigt++; bestaetigt++; } z.eur = r2(z.eur + e.eur); z.faelle.push({ id: o.id, fid: g.fid, nr: o.nr, datum: g.f.datum, e }); e.pos.forEach(p => { z.pos[p.k] = (z.pos[p.k] || 0) + 1; posAlle.set(p.k, (posAlle.get(p.k) || 0) + 1); }); } }
     zeilen.set(v.key, z);
   });
   const l = [...zeilen.values()].map(z => ({ ...z, quote: z.geprueft ? z.fehler / z.geprueft : null, faelle: z.faelle.sort((a, b) => (b.datum || 0) - (a.datum || 0)) }))
     .sort((a, b) => (!a.key) - (!b.key) || b.fehler - a.fehler || (b.quote || 0) - (a.quote || 0));
-  return { zeilen: l, gesamt, falsch, ohneVergleich, geprueft: gesamt - ohneVergleich, pos: [...posAlle].sort((a, b) => b[1] - a[1]) };
+  return { zeilen: l, gesamt, falsch, bestaetigt, ohneVergleich, geprueft: gesamt - ohneVergleich, pos: [...posAlle].sort((a, b) => b[1] - a[1]) };
 }
