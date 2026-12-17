@@ -331,3 +331,5 @@ body { margin: 0; }
 .betrag { margin-right: auto; font-size: 12.5px; color: var(--muted); font-variant-numeric: tabular-nums; }
 .tbl .akt .btn { margin-left: 6px; }
 @media (max-width: 520px) { .tbl th, .tbl td { padding: 8px 6px; } .tbl .akt { white-space: normal; } .tbl .akt .btn { margin: 4px 0 0; padding: 0 6px; display: block; margin-left: auto; } }
+.login .hint { grid-column: auto; }
+.login .hint:empty { display: none; }
