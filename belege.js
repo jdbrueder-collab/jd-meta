@@ -5,7 +5,7 @@
 S.belege = {};
 const istFormular = n => /^Image_2|^gmail_images|\.pdf$/i.test(n || ""); // so heißen eingescannte und in der App geschriebene Berichte
 const vonMeta = m => /@meta\.de/i.test(m.sender || "");
-const ohneZitat = t => String(t || "").split(/\r?\n(?:Am [^\n]*(?:\r?\n[^\n]*)?schrieb|On [^\n]*(?:\r?\n[^\n]*)?wrote|-{2,} ?(?:Urspr|Original)|Von: )/)[0].replace(/\[image:[^\]]*\]/g, "").replace(/\n{3,}/g, "\n\n").trim();
+const ohneZitat = t => String(t || "").replace(/\r/g, "").split(/\n(?:Am [^\n]*(?:\n[^\n]*)?schrieb|On [^\n]*(?:\n[^\n]*)?wrote|-{2,} ?(?:Urspr|Original)|Von: )/)[0].replace(/\[image:[^\]]*\]/g, "").replace(/\n{3,}/g, "\n\n").trim();
 const nurTag = d => tagIso(Date.parse(d));
 // Auftragsnummern in einem Text: „80010/1/2 und R - 80011“ → 80010 mit Teil 1 und 2, R80011
 function nummern(t) {
@@ -58,7 +58,7 @@ async function berichtMails(z) {
   return [...ids].sort((a, b) => Math.abs(Date.parse(a[1]) - Date.parse(z.d)) - Math.abs(Date.parse(b[1]) - Date.parse(z.d))).slice(0, 4);
 }
 async function abrechnungMails(z) {
-  const e = eintragZu(z); if (e?.a) { const t = await verlauf(e.a[0]); return t.filter(m => e.a.includes(m.id)); }
+  const e = eintragZu(z); if (e?.a) { const l = (await verlauf(e.a[0])).filter(m => e.a.slice(1).includes(m.id)), mitBlatt = l.filter(m => m.attachments?.length || /<table/i.test(m.htmlBody)); return mitBlatt.length ? mitBlatt : l; } // Die erste Mail heißt wie ihr Verlauf
   const f = z.fid ? S.fin[z.fid] : null, k = S.mails["m_" + (f?.mailId || "")]; if (k?.threadId) return (await verlauf(k.threadId)).filter(m => m.id === f.mailId);
   for (const n of [...new Set(nummern(z.nr).map(x => x.nr))]) { const l = []; for (const id of await suchen(`from:meta.de ${n}`)) l.push(...(await verlauf(id)).filter(m => vonMeta(m) && nurTag(m.date) === z.d && (m.subject + m.plaintextBody + m.htmlBody).includes(n))); if (l.length) return l; }
   return [];
