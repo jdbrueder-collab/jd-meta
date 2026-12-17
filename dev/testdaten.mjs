@@ -25,5 +25,12 @@ export function daten() {
   mails.m_b90002 = { msgId: "b90002", threadId: "tb90002", aus: true, von: "JD <jd@example.com>", an: "montagebericht@meta.de", datum: T - 8 * D, betreff: "Montagebericht 90002", auftragId: "90002", anh: [{ name: "Montagebericht_90002.pdf", mime: "application/pdf", size: 40000 }] };
   mails.m_n1 = { msgId: "n1", threadId: "tn1", von: "Person A (Test) <test-a@meta.de>", an: "jd@example.com", datum: T, betreff: "Hallo", auftragId: "", anh: [] };
   const lohnPos = [["auftragspauschale", "Auftragspauschale"], ["vorderfront", "Vorderfront"], ["trennwand", "Trennwand"], ["hotel_uebernachtung", "Übernachtung"]].map(([k, label]) => ({ k, label, einheit: "Stück" }));
-  return { orders, fin, lohn, lohnPos, mails, settings: { monteurName: "JD Brüder GbR" }, verf: { zu: { 90007: "test-c@meta.de" }, namen: { "test-c@meta.de": "Person C (Test)" } } };
+  // Jahresabgleich (lohn/abgleich2026): st = ok, fehlt, pruefen, korr, bean, ohne, fremd; pos = [Name, Bericht, meta, Betrag]
+  const jahr = { 2026: { jahr: 2026, am: T - 30 * D, namen: { "test-a@meta.de": "Person A (Test)", "test-b@meta.de": "Person B (Test)" }, zeilen: [
+    { nr: "80001", d: "2026-03-10", bv: "Beispielschule, Musterstadt", s: 1200, von: "test-a@meta.de", lux: 0, b: "", st: "ok", eur: 0, pos: [], n: "" },
+    { nr: "80002", d: "2026-04-02", bv: "Beispielbad, Probestadt", s: 900, von: "test-b@meta.de", lux: 1, b: "Pos.1+2", st: "fehlt", eur: 86.4, pos: [["Sonderhöhe", 2, 0, 72]], n: "Luxemburg, mit 20 % Zuschlag." },
+    { nr: "80003", d: "2026-04-20", bv: "Beispielhalle, Testhausen", s: 450, von: "test-a@meta.de", lux: 0, b: "", st: "pruefen", eur: 41, pos: [["Stunden", 1, 0, 41]], n: "Stand nur im Mailtext." },
+    { nr: "80004", d: "2026-05-05", bv: "Beispielbüro, Talstadt", s: 300, von: "test-b@meta.de", lux: 0, b: "", st: "korr", eur: 80, pos: [["Kilometer", 200, 100, 80]], n: "" },
+    { nr: "80005", d: "2026-05-06", bv: "Beispielturm, Altdorf", s: 700, von: "", lux: 0, b: "", st: "ohne", eur: 0, pos: [], n: "Kein Montagebericht gefunden." }], offen: [{ nr: "80009", d: "2026-02-01", eur: 500, n: "Beispiel: grob geschätzt." }] } };
+  return { jahr, orders, fin, lohn, lohnPos, mails, settings: { monteurName: "JD Brüder GbR" }, verf: { zu: { 90007: "test-c@meta.de" }, namen: { "test-c@meta.de": "Person C (Test)" } } };
 }

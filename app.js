@@ -1,11 +1,11 @@
 /* Meta-Bereich: Montageberichte ↔ Montageabrechnungen von meta, auf den Daten der Montage-App.
-   Regeln kommen wortgleich aus der Montage-App (regeln.js). Gelesen und geschrieben wird dieselbe Datenbank,
-   Mails gehen über denselben Server-Zugang zu jd.brueder.meta@gmail.com. */
+   Regeln, Symbole (regeln.js) und Aussehen (montage.css) kommen wortgleich aus der Montage-App. Gelesen und
+   geschrieben wird dieselbe Datenbank, Mails gehen über denselben Server-Zugang zu jd.brueder.meta@gmail.com. */
 "use strict";
 const $ = s => document.querySelector(s);
-const MONTAGE = "https://jdbrueder-collab.github.io/jd-montage/";
+const MONTAGE = "https://jdbrueder-collab.github.io/jd-montage/", LIEFERANTEN = "https://claude.ai/artifact/R8NMHQPLb44b87upMk3Gov";
 const LOKAL = ["localhost", "127.0.0.1"].includes(location.hostname), TEST = LOKAL && !new URLSearchParams(location.search).has("cloud");
-const U = { sicht: "pruefen", id: "", q: "", form: null, jahr: new Date().getFullYear(), person: null, bereit: false, fehler: "", busy: false };
+const U = { sicht: "pruefen", id: "", jz: "", jf: "fehlt", q: "", form: null, jahr: new Date().getFullYear(), person: null, bereit: false, fehler: "", busy: false };
 function h(tag, attrs, ...kids) {
   const el = document.createElement(tag);
   for (const [k, v] of Object.entries(attrs || {})) { if (v == null || v === false) continue;
@@ -13,10 +13,13 @@ function h(tag, attrs, ...kids) {
     else if (k.startsWith("on")) el.addEventListener(k.slice(2), v); else el.setAttribute(k, v === true ? "" : v); }
   el.append(...kids.flat().filter(x => x != null && x !== false)); return el;
 }
-const pill = (ton, text, lg) => h("span", { class: "pill " + ton + (lg ? " lg" : ""), text });
+const sym = n => { const t = document.createElement("template"); t.innerHTML = ic(n); return t.content.firstChild; };
+const chip = (ton, text) => h("span", { class: "chip " + ton, text });
+const banner = (ton, text) => h("div", { class: "banner " + ton, style: "white-space:pre-wrap", text });
+const karte = (titel, ...k) => h("section", { class: "card" }, titel ? h("h3", { text: titel }) : null, ...k);
+const klein = t => h("div", { class: "small mute", text: t });
 let tUhr; function toast(t, ms = 4000) { $("#toastHost").replaceChildren(h("div", { class: "toast", text: t })); clearTimeout(tUhr); tUhr = setTimeout(() => $("#toastHost").replaceChildren(), ms); }
 const tag = t => t ? new Date(t).toLocaleDateString("de-DE", { day: "2-digit", month: "2-digit", year: "numeric" }) : "";
-const wo = o => [o.bauvorhaben, o.plzOrt].filter(Boolean).join(", ");
 
 /* ---------- Server ---------- */
 let sb = null, ich = null;
@@ -30,8 +33,8 @@ const server = {
   async fn(name, body) { const { data, error } = await sb.functions.invoke(name, { body }); if (error) { let m = ""; try { m = (await error.context.json()).message; } catch (e) { /* keine Einzelheiten */ } throw new Error(m || "Server nicht erreichbar"); } return data; }
 };
 async function laden() {
-  const [orders, fin, lohn, mails, pos, allg, verf] = await Promise.all([server.spalte("auftraege"), server.spalte("finanzen"), server.spalte("lohnberichte"), server.mails(), server.eins("einstellungen", "lohnpositionen"), server.eins("einstellungen", "allgemein"), server.eins("lohn", "metaverfasser")]);
-  Object.assign(S, { orders, fin, lohn, mails, lohnPos: pos?.items || [], settings: allg || {}, verf: verf || {} });
+  const [orders, fin, lohn, mails, pos, allg, verf, j26] = await Promise.all([server.spalte("auftraege"), server.spalte("finanzen"), server.spalte("lohnberichte"), server.mails(), server.eins("einstellungen", "lohnpositionen"), server.eins("einstellungen", "allgemein"), server.eins("lohn", "metaverfasser"), server.eins("lohn", "abgleich2026")]);
+  Object.assign(S, { orders, fin, lohn, mails, lohnPos: pos?.items || [], settings: allg || {}, verf: verf || {}, jahr: j26 ? { 2026: j26 } : {} });
 }
 async function finSpeichern(fid, patch) { await server.upd("finanzen", fid, patch); S.fin[fid] = { ...S.fin[fid], ...patch }; }
 // Unmittelbar vor jedem Schritt nachsehen, ob in der Montage-App inzwischen etwas passiert ist
@@ -48,33 +51,34 @@ async function nochOffen(fid) {
 function anmelden() {
   return new Promise(fertig => {
     let mail = ""; try { mail = localStorage.getItem("jdLoginMail") || ""; } catch (e) { /* kein Speicher */ }
-    const box = h("div", { class: "login" }); document.body.append(box);
     const zeig = code => {
-      const msg = h("div", { class: "hint", role: "alert" }), inp = h("input", { class: "inp", id: "lg", type: code ? "text" : "email", inputmode: code ? "numeric" : "email", autocomplete: code ? "one-time-code" : "email", value: code ? "" : mail });
+      const msg = h("div", { class: "small", style: "color:var(--bad);margin-top:8px", role: "alert" }), inp = h("input", { class: "i", id: "lg", type: code ? "text" : "email", inputmode: code ? "numeric" : "email", autocomplete: code ? "one-time-code" : "email", value: code ? "" : mail });
       const los = async () => { b.disabled = true; msg.textContent = "";
         try {
           if (!code) { mail = inp.value.trim().toLowerCase(); const { error } = await sb.auth.signInWithOtp({ email: mail, options: { shouldCreateUser: false } }); if (error) throw new Error(/rate|seconds/i.test(error.message) ? "Bitte kurz warten und noch einmal versuchen." : "Diese Adresse ist in der Montage-App nicht freigeschaltet."); return zeig(true); }
           const { data, error } = await sb.auth.verifyOtp({ email: mail, token: inp.value.replace(/\D/g, ""), type: "email" }); if (error) throw new Error("Der Code stimmt nicht oder ist abgelaufen.");
-          box.remove(); fertig(data.session);
+          fertig(data.session);
         } catch (e) { msg.textContent = e.message; b.disabled = false; } };
-      const b = h("button", { class: "btn primary block", onclick: los, text: code ? "Anmelden" : "Code schicken" });
+      const b = h("button", { class: "btn pri block", style: "margin-top:12px", onclick: los, text: code ? "Anmelden" : "Code schicken" });
       inp.addEventListener("keydown", e => { if (e.key === "Enter") los(); });
-      box.replaceChildren(h("div", { class: "card" }, h("div", { class: "card-h" }, h("h3", { text: "Anmelden" })), h("div", { class: "pad" }, h("span", { text: code ? "Code aus der Mail an " + mail + " eingeben." : "Mit derselben E-Mail wie in der Montage-App." }), h("label", { for: "lg", class: "hintline", text: code ? "Code" : "E-Mail" }), inp, msg, b))); inp.focus();
+      $("#app").replaceChildren(karte("Anmelden", h("div", { text: code ? "Code aus der Mail an " + mail + " eingeben." : "Mit derselben E-Mail wie in der Montage-App." }), h("label", { class: "f", for: "lg", text: code ? "Code" : "E-Mail" }), inp, msg, b)); inp.focus();
     };
     zeig(false);
   });
 }
 
 /* ---------- Ansichten ---------- */
-const TON = { bericht: "amber", wartet: "neutral", abweichung: "red", pruefen: "amber", passt: "green", zurueck: "blue", rechnung: "blue", bezahlt: "green", ohnePos: "neutral", korrektur: "amber" };
+const TON = { ...Object.fromEntries(Object.entries(BUCH).map(([k, v]) => [k, v[2]])), korrektur: "warn" };
 const TEXT = { ...Object.fromEntries(Object.entries(BUCH).map(([k, v]) => [k, v[1]])), korrektur: "Korrektur von meta ist da" };
+// Farbbalken der Karten wie in der Montage-App: rot, gelb, grün, sonst blau oder grau
+const BALKEN = { bad: "r", warn: "y", ok: "g", info: "b" };
 const SICHT = [
-  ["pruefen", "Zu tun", k => ["abweichung", "passt", "pruefen", "korrektur"].includes(k), "red"], ["abweichung", "Bericht nicht korrekt", k => k === "abweichung", "red"], ["passt", "Passt", k => k === "passt", "amber"],
-  ["zurueck", "Bei meta", k => k === "zurueck", "blue"], ["wartet", "Wartet auf Abrechnung", k => k === "wartet", "blue"], ["bericht", "Nicht abgeschickt", k => k === "bericht", "amber"],
-  ["rechnung", "Rechnung", k => ["rechnung", "bezahlt", "ohnePos"].includes(k), "zero"], ["alle", "Alle Berichte", () => true, "zero"]];
+  ["pruefen", "Zu tun", k => ["abweichung", "passt", "pruefen", "korrektur"].includes(k)], ["abweichung", "Nicht korrekt", k => k === "abweichung"], ["passt", "Passt", k => k === "passt"],
+  ["zurueck", "Bei meta", k => k === "zurueck"], ["wartet", "Wartet", k => k === "wartet"], ["bericht", "Nicht abgeschickt", k => k === "bericht"],
+  ["rechnung", "Rechnung", k => ["rechnung", "bezahlt", "ohnePos"].includes(k)], ["alle", "Alle", () => true]];
 const stand = o => { const s = buchStand(o); return s.g && korrNeu(s.g.f) && (s.g.f.rechnungStatus || "offen") === "offen" ? { ...s, k: "korrektur", a: s.a || abgleich(s.g) } : s; };
 // Aufträge in denselben Bereichen wie in der Montage-App („Alle“ = alles, was noch nicht erledigt ist)
-const PHASE_TON = { offen: "neutral", abholbereit: "blue", arbeit: "blue", fertig: "amber", rechnung: "amber", erledigt: "green", storniert: "neutral" };
+const PHASE_TON = { offen: "", abholbereit: "info", arbeit: "info", fertig: "warn", rechnung: "warn", erledigt: "ok", storniert: "" };
 const phaseText = k => (PHASEN.find(p => p[0] === k) || [k, k])[1];
 const imBuch = o => !o.storniert && o.berichtTyp !== "leerfahrt" && !!(o.abschluss || abrGruppe(o));
 const istBereich = k => k.startsWith("b-") && PHASEN.some(p => p[0] === k.slice(2));
@@ -87,102 +91,114 @@ function bereich(k) {
 const geldText = o => { const k = geldStand(o); return k ? { gelb: "Rechnung schreiben", orange: "Rechnung geschrieben", rot: "Versendet, kein Geldeingang", gruen: "Bezahlt" }[k] : ""; };
 let cache = null; const neu = () => { cache = null; zeichnen(); };
 const alle = () => cache || (cache = buchAuftraege().map(o => ({ o, s: stand(o) })));
-const passtSuche = o => !U.q || [o.nr, o.bauvorhaben, o.plzOrt, o.adresse].join(" ").toLowerCase().includes(U.q.toLowerCase());
+const treffer = (...t) => !U.q || t.join(" ").toLowerCase().includes(U.q.toLowerCase());
 const inSicht = k => alle().filter(r => (SICHT.find(x => x[0] === k) || SICHT[0])[2](r.s.k));
-const mobil = () => matchMedia("(max-width: 980px)").matches;
 const geh = x => { location.hash = x; };
-function ausHash() { const t = decodeURIComponent(location.hash.slice(1)), [a, b] = t.split("~"); U.form = null;
-  if (a === "a" && b) { U.id = b; } else { U.id = ""; U.sicht = a === "statistik" || SICHT.some(x => x[0] === a) || istBereich(a) ? a : "pruefen"; } zeichnen(); $("#detail").scrollTop = 0; }
+const hauptSicht = () => ["jahr", "statistik"].includes(U.sicht) ? U.sicht : istBereich(U.sicht) ? "b-alle" : "pruefen";
+function ausHash() {
+  const [a, ...r] = location.hash.slice(1).split("~"), b = decodeURIComponent(r.join("~")), vorher = hauptSicht(); U.form = null; U.id = ""; U.jz = "";
+  if (a === "a" && b) U.id = b; else if (a === "j" && b) { U.jz = b; U.sicht = "jahr"; }
+  else U.sicht = ["statistik", "jahr"].includes(a) || SICHT.some(x => x[0] === a) || istBereich(a) ? a : "pruefen";
+  if (hauptSicht() !== vorher) U.q = "";
+  document.body.classList.remove("menu-auf", "fab-weg"); zeichnen(); scrollTo(0, 0);
+}
 function zeichnen() {
-  if (!U.bereit) { $("#side").replaceChildren(); $("#listHead").replaceChildren(h("div", { class: "lh-top" }, h("h2", { text: U.fehler ? "Nicht geladen" : "Wird geladen …" }))); $("#rows").replaceChildren(...(U.fehler ? [h("div", { class: "pad" }, h("div", { class: "alert" }, h("span", { text: U.fehler })))] : Array.from({ length: 6 }, () => h("div", { class: "skel" })))); $("#detail").replaceChildren(); return; }
-  seite(); liste(); detail(); $("#main").dataset.view = U.id || U.sicht === "statistik" ? "detail" : "list";
-}
-function navPunkte() { return SICHT.map(([k, l, , ton]) => ({ k, l, n: inSicht(k).length, ton })); }
-function seite() {
-  const nav = (an, l, n, ton, auf) => h("button", { class: "nav" + (an ? " on" : ""), onclick: auf }, h("span", { class: "nm", text: l }), n == null ? null : h("span", { class: "badge " + (n ? ton : "zero"), text: n }));
-  const ext = (l, url) => h("a", { class: "nav", href: url, target: "_blank", rel: "noopener", style: "text-decoration:none" }, h("span", { class: "nm", text: l }), h("span", { class: "ext", text: "↗" }));
-  const p = navPunkte();
-  $("#side").replaceChildren(h("div", { class: "nav-label", style: "padding-top:0", text: "Berichte & Abrechnungen" }), ...p.map(x => nav(U.sicht === x.k && U.sicht !== "statistik", x.l, x.n, x.ton, () => geh(x.k))),
-    h("div", { class: "nav-label", text: "Aufträge" }), ...PHASEN.map(([k, l]) => nav(U.sicht === "b-" + k, l, bereich(k).length, "zero", () => geh("b-" + k))),
-    h("div", { class: "nav-label", text: "Auswertung" }), nav(U.sicht === "statistik", "Fehler je Verfasser", null, "", () => geh("statistik")),
-    h("div", { class: "nav-label", text: "Verknüpft" }), ext("Montage-App", MONTAGE), ext("Lieferanten-Post", "https://claude.ai/artifact/R8NMHQPLb44b87upMk3Gov"));
-}
-function zeileEl(o, s) {
-  const f = s?.g?.f, ph = phase(o);
-  return h("button", { class: "row" + (U.id === o.id ? " on" : ""), onclick: () => geh("a~" + encodeURIComponent(o.id)) },
-    h("div", { class: "l1" }, h("span", { class: "who", text: "Auftrag " + o.nr }), h("span", { class: "when", text: s ? tag(f?.datum || o.berichtGesendetAm || o.abschluss?.am) : o.termin ? tag(o.termin) : o.kw ? `KW ${o.kw}/${o.jahr || ""}` : "" })),
-    h("div", { class: "subj", text: wo(o) || "–" }),
-    s?.k === "abweichung" ? h("div", { class: "subj", style: "color:var(--red)", text: "Fehlt: " + s.a.fehlt.map(z => `${posLabel(z.k)} (${fmtZahl(z.m)} statt ${fmtZahl(z.a)})`).join(", ") }) : null,
-    h("div", { class: "l3" }, h("span", { class: "betrag", text: f ? fmtEUR(f.summe) : o.abgerechnetMit || "" }), s ? pill(TON[s.k], TEXT[s.k]) : pill(PHASE_TON[ph], phaseText(ph))));
-}
-function liste() {
-  const b = istBereich(U.sicht) ? U.sicht.slice(2) : "", s = U.sicht === "statistik" || b ? SICHT[0] : SICHT.find(x => x[0] === U.sicht);
-  // Die Suche geht wie in der Montage-App über alle Aufträge, auch erledigte und stornierte
-  const l = U.q ? Object.values(S.orders).filter(passtSuche).sort(nrSort).map(o => ({ o, s: imBuch(o) ? stand(o) : null })) : b ? bereich(b).map(o => ({ o, s: null })) : inSicht(s[0]);
-  const sel = h("select", { class: "sel mob-nav", "aria-label": "Ansicht wählen", onchange: e => geh(e.target.value) }, h("optgroup", { label: "Berichte & Abrechnungen" }, navPunkte().map(x => h("option", { value: x.k, text: `${x.l} (${x.n})` }))), h("optgroup", { label: "Aufträge" }, PHASEN.map(([k, n]) => h("option", { value: "b-" + k, text: `${k === "alle" ? "Alle Aufträge" : n} (${bereich(k).length})` }))), h("option", { value: "statistik", text: "Statistik: Fehler je Verfasser" })); sel.value = b ? U.sicht : s[0];
-  $("#listHead").replaceChildren(sel, h("div", { class: "lh-top", style: "padding-bottom:12px" }, h("h2", { text: U.q ? "Suche" : b ? (b === "alle" ? "Alle Aufträge" : phaseText(b)) : s[1] }), h("span", { class: "sub", text: l.length + (l.length === 1 ? " Auftrag" : " Aufträge") })));
-  $("#rows").replaceChildren(...(l.length ? l.map(x => zeileEl(x.o, x.s)) : [h("div", { class: "empty", text: U.q ? "Kein Auftrag gefunden." : "Hier ist gerade nichts." })]));
-}
-function detail() {
-  const d = $("#detail"), w = h("div", { class: "detail-in" }); d.replaceChildren(w);
+  const w = $("#app");
+  if (!U.bereit) { $("#nav").replaceChildren(); w.replaceChildren(U.fehler ? banner("bad", U.fehler) : h("div", { class: "empty" }, h("span", { class: "spin" }), h("br"), h("br"), "App wird geladen …")); return; }
+  w.replaceChildren(); menue();
   if (U.id && S.orders[U.id]) return auftrag(w, S.orders[U.id]);
   if (U.sicht === "statistik") return statistikSeite(w);
-  uebersicht(w);
+  if (U.sicht === "jahr") return U.jz ? jahrFall(w) : jahrSeite(w);
+  return istBereich(U.sicht) ? auftraege(w) : berichte(w);
 }
-const kpi = (ton, k, v, s, auf) => h("button", { class: "card kpi " + ton, onclick: auf }, h("span", { class: "k", text: k }), h("span", { class: "v", text: v }), h("span", { class: "s", text: s }));
-function uebersicht(w) {
-  const n = k => inSicht(k).length, ab = inSicht("abweichung"), eur = r2(ab.reduce((s, r) => s + abrFehler(r.s.g).eur, 0)), st = statistik(U.jahr), vorn = Math.max(0, ...st.zeilen.filter(z => z.key).map(z => z.fehler)), top = vorn ? st.zeilen.filter(z => z.key && z.fehler === vorn) : [];
-  w.append(h("div", { class: "ov-head" }, h("div", null, h("h1", { text: "Meta-Abrechnungen" }), h("p", { text: "Jede Abrechnung von meta wird Position für Position mit dem Montagebericht verglichen." }))),
-    h("div", { class: "kpis" }, kpi(n("abweichung") ? "red" : "ok", "Bericht nicht korrekt", n("abweichung"), !n("abweichung") ? "nichts offen" : eur ? `rund ${fmtEUR(eur)} fehlen` : "Betrag nicht bekannt", () => geh("abweichung")), kpi(n("passt") ? "amber" : "ok", "Passt", n("passt"), "bereit für Lexware Office", () => geh("passt")),
-      kpi("", "Bei meta", n("zurueck"), "wartet auf Korrektur", () => geh("zurueck")), kpi("", "Wartet auf Abrechnung", n("wartet"), "Bericht ist verschickt", () => geh("wartet"))),
-    h("section", { class: "card" }, h("div", { class: "card-h" }, h("h3", { text: "Fehler je Verfasser " + U.jahr }), h("button", { class: "btn small ghost", onclick: () => geh("statistik"), text: "Statistik öffnen" })), h("div", { class: "note-box", text: st.geprueft ? `${st.falsch} von ${st.geprueft} geprüften Abrechnungen weichen vom Bericht ab.${top.length ? ` Am häufigsten: ${top.map(z => z.name).join(" und ")} (${top.length > 1 ? "je " : ""}${vorn}).` : ""}` : "Noch keine Abrechnungen zum Vergleichen." })));
+/* Menü: runder Knopf unten rechts wie in der Montage-App */
+function menue() {
+  const offen = inSicht("pruefen").length, akt = hauptSicht(), zu = () => document.body.classList.remove("menu-auf");
+  const p = (ziel, s, l, n) => h("a", { href: "#" + ziel, class: akt === ziel ? "on" : "", onclick: zu }, h("span", { class: "dm-ic" }, sym(s)), h("span", { class: "dm-l", text: l }), n ? h("span", { class: "badge", text: n }) : null);
+  const ext = (url, s, l) => h("a", { href: url, target: "_blank", rel: "noopener", onclick: zu }, h("span", { class: "dm-ic" }, sym(s)), h("span", { class: "dm-l", text: l }), h("span", { class: "mute", text: "↗" }));
+  $("#nav").replaceChildren(h("div", { class: "dock-schleier", onclick: zu }),
+    h("div", { class: "dock-menu" }, p("pruefen", "receipt", "Abgleich", offen), p("b-alle", "list", "Aufträge"), p("jahr", "calendar", "Jahresabgleich"), p("statistik", "chart", "Statistik"), h("hr", { class: "dm-hr" }), ext(MONTAGE, "wrench", "Montage-App"), ext(LIEFERANTEN, "inbox", "Lieferanten-Post")),
+    h("button", { type: "button", class: "dock-fab", "aria-label": "Menü öffnen" + (offen ? `, ${offen} offen` : ""), onclick: () => document.body.classList.toggle("menu-auf") }, sym("menu"), offen ? h("span", { class: "badge", text: offen }) : null));
 }
+const titel = (s, t, unter, rechts) => h("div", { class: "seite-t" }, h("h2", null, sym(s), t), rechts || null, unter ? klein(unter) : null);
+const pillen = (l, an, auf) => h("div", { class: "fzeile" }, l.map(([k, t, n]) => h("button", { class: "fp" + (an === k ? " on" : ""), "aria-pressed": String(an === k), onclick: () => auf(k) }, t, h("span", { class: "n", text: " " + n }))));
+// Suchfeld: zeichnet nur die Liste darunter neu, damit man beim Tippen im Feld bleibt
+function mitSuche(w, platz, oben, malen) {
+  const l = h("div"), frisch = () => { oben.hidden = !!U.q; l.replaceChildren(...malen()); };
+  w.append(h("div", { class: "toolbar" }, h("input", { class: "i", type: "search", value: U.q, placeholder: platz, "aria-label": platz, oninput: e => { U.q = e.target.value.trim(); frisch(); } })), oben, l); frisch();
+  oben.querySelector(".on")?.scrollIntoView({ block: "nearest", inline: "center" });
+}
+const eg = (farbe, ziel, nr, extra, l1, l2, st, r1, r2) => h("a", { class: "eg " + farbe, href: "#" + ziel }, h("span", { class: "eg-bar" }), h("div", { class: "eg-m" }, h("div", { class: "eg-k" }, h("b", { text: nr }), extra), h("div", { class: "eg-bv", text: l1 || "Bauvorhaben unbekannt" }), l2 ? h("div", { class: "eg-s", text: l2 }) : null, st ? h("div", { class: "eg-st", text: st }) : null), h("div", { class: "eg-r" }, r1 || "", r2 ? h("span", { text: r2 }) : null));
+const luZ = ja => ja ? h("span", { class: "cc", text: "LU" }) : null;
+function zeileEl(o, s) {
+  const f = s?.g?.f, ph = phase(o), zf = f ? korrStand(f)?.summe ?? f.summe : null;
+  const txt = s?.k === "abweichung" ? "Fehlt: " + s.a.fehlt.map(z => `${posLabel(z.k)} ${fmtZahl(z.m)} statt ${fmtZahl(z.a)}`).join(" · ") : s ? TEXT[s.k] : phaseText(ph) + (geldText(o) ? " · " + geldText(o) : "");
+  return eg(BALKEN[s ? TON[s.k] : PHASE_TON[ph]] || "", "a~" + encodeURIComponent(o.id), o.nr, luZ(/^(L-|LU)/i.test(o.plzOrt || "")), o.bauvorhaben, o.plzOrt, txt, zf != null ? fmtEUR(zf) : o.kw && !s ? "KW " + o.kw : "", s ? tag(f?.datum || o.berichtGesendetAm || o.abschluss?.am) : tag(o.termin));
+}
+const oderLeer = (l, t) => l.length ? l : [h("div", { class: "empty", text: t })];
+// Die Suche geht wie in der Montage-App über alle Aufträge, auch erledigte und stornierte
+const gesucht = () => oderLeer(Object.values(S.orders).filter(o => treffer(o.nr, o.bauvorhaben, o.plzOrt, o.adresse)).sort(nrSort).map(o => zeileEl(o, imBuch(o) ? stand(o) : null)), "Kein Auftrag gefunden.");
+const SUCHE = "Auftrag, Bauvorhaben oder Ort suchen", LEER = "Hier ist gerade nichts.";
+function berichte(w) {
+  const ab = inSicht("abweichung"), eur = r2(ab.reduce((s, r) => s + abrFehler(r.s.g).eur, 0));
+  w.append(titel("receipt", "Abgleich", "Jede Abrechnung von meta, Position für Position mit dem Montagebericht verglichen."));
+  mitSuche(w, SUCHE, pillen(SICHT.map(([k, t]) => [k, t, inSicht(k).length]), U.sicht, geh), () => U.q ? gesucht() : [
+    ...(ab.length && ["pruefen", "abweichung"].includes(U.sicht) ? [h("div", { class: "banner bad", style: "margin:12px 0 4px", text: `${ab.length === 1 ? "Eine Abrechnung stimmt" : ab.length + " Abrechnungen stimmen"} nicht mit dem Bericht überein.${eur ? ` Es fehlen rund ${fmtEUR(eur)}.` : ""}` })] : []),
+    ...oderLeer(inSicht(U.sicht).map(x => zeileEl(x.o, x.s)), LEER)]);
+}
+function auftraege(w) {
+  w.append(titel("list", "Aufträge", "Dieselben Aufträge und Bereiche wie in der Montage-App."));
+  mitSuche(w, SUCHE, pillen(PHASEN.map(([k, t]) => ["b-" + k, t, bereich(k).length]), U.sicht, geh), () => U.q ? gesucht() : oderLeer(bereich(U.sicht.slice(2)).map(o => zeileEl(o, null)), LEER));
+}
+const zurueck = (ziel, t = "Zurück") => h("a", { class: "back", href: "#" + ziel }, sym("back"), t);
+const kv = (...z) => h("dl", { class: "kv" }, z.filter(x => x && x[1]).flatMap(([k, ...v]) => [h("dt", { text: k }), h("dd", null, ...v)]));
+const extern = (t, url, cls = "ghost") => h("a", { class: "btn block " + cls, href: url, target: "_blank", rel: "noopener", text: t + " ↗" });
+const kopfKarte = (nr, bv, ort, chips, ...rest) => h("section", { class: "card" }, h("div", { class: "kopf-z" }, h("div", null, h("div", { class: "big", text: nr }), bv ? h("div", { style: "font-weight:600", text: bv }) : null, ort ? klein(ort) : null), h("div", { class: "kopf-c" }, chips)), ...rest);
 
 /* ---------- Ein Auftrag: Bericht neben Abrechnung ---------- */
+function verfasserFeld(g) {
+  const verf = verfasserVon(g.fid), namen = metaNamen(), leute = Object.keys({ ...namen, ...Object.fromEntries(Object.values(S.mails).flatMap(m => [...metaAdr(m.von), ...(/Montageabrechnung/i.test(m.betreff || "") ? metaAdr(m.an) : [])]).map(x => [x, 1])) }).sort();
+  const wahl = h("select", { class: "i", id: "verf", "aria-label": "Verfasser", onchange: async e => { const zu = { ...(S.verf.zu || {}) }, alt = S.verf; e.target.value ? zu[g.fid] = e.target.value : delete zu[g.fid]; S.verf = { ...S.verf, zu, am: Date.now() };
+    try { await server.set("lohn", "metaverfasser", S.verf); toast("Verfasser gespeichert"); } catch (x) { S.verf = alt; toast("Nicht gespeichert: " + x.message); } neu(); } }, h("option", { value: "", text: verf.wie === "hand" ? "Automatisch erkennen" : verf.key ? `${namen[verf.key] || verf.key} (automatisch)` : "Nicht erkannt, bitte wählen" }), leute.filter(x => verf.wie === "hand" || x !== verf.key).map(x => h("option", { value: x, text: namen[x] ? `${namen[x]} (${x.split("@")[0]})` : x })));
+  wahl.value = verf.wie === "hand" ? verf.key : "";
+  return ["Verfasser", wahl, verf.wie === "kopie" ? klein("Vermutlich: Die Abrechnung kam von info@meta.de, diese Person stand mit im Empfängerfeld.") : ""];
+}
 function auftrag(w, o) {
   const buch = imBuch(o), ph = phase(o), s = buch ? stand(o) : { k: "" }, g = s.g, f = g?.f, a = s.a || (g ? abgleich(g) : null), offen = !!g && (f.rechnungStatus || "offen") === "offen" && !f.beanstandet && s.k !== "korrektur";
-  w.append(h("button", { class: "btn small back", onclick: () => geh(U.sicht), text: "‹ Zurück" }),
-    h("div", { class: "d-title" }, h("div", { class: "sline" }, pill(PHASE_TON[ph], phaseText(ph), true), buch ? pill(TON[s.k], TEXT[s.k], true) : null), h("h1", { text: "Auftrag " + o.nr }), h("div", { class: "d-meta" }, h("span", { text: wo(o) }))));
-  const verf = g ? verfasserVon(g.fid) : null, namen = metaNamen();
-  const zeile = (k, ...v) => h("div", { class: "srow" }, h("span", { class: "k", text: k }), h("div", { class: "v" }, ...v));
   const neben = Object.entries(S.fin).filter(([k, x]) => ["abnahme", "nachtrag"].includes(x.art) && (x.auftragId || k.replace(/~.*/, "")) === o.id).map(([, x]) => x);
-  const karte = h("section", { class: "card" }, zeile("Auftrag", h("b", { text: o.nr }), h("div", { class: "facts" }, ...[["KW", o.kw ? `${o.kw}/${o.jahr || ""}` : ""], ["Termin", tag(o.termin)], ["Kabinen", o.kabinen], ["Vorgang", o.vorgang], ["Geld", geldText(o)]].filter(x => x[1]).map(([k, v]) => h("span", null, k + " ", h("b", { text: v })))), o.abgerechnetMit ? h("span", { class: "hintline", text: "Abgerechnet mit " + o.abgerechnetMit }) : null), zeile("Bericht", h("span", { text: berichtVerschickt(o) ? "Abgeschickt am " + tag(o.berichtGesendetAm || o.abschluss?.am) : o.abschluss ? "Fertig, aber noch nicht abgeschickt" : "Kein Montagebericht in der Montage-App" })),
-    zeile("Abrechnung", h("span", { text: f ? `${fmtEUR(f.summe)} netto vom ${tag(f.datum)}${f.nr && f.nr !== o.nr ? ` (Nr. ${f.nr})` : ""}` : "Noch nicht da" }), g && g.ids.length > 1 ? h("span", { class: "hintline", text: "Gemeinsame Abrechnung für " + g.ids.map(i => S.orders[i].nr).join(", ") + ". Verglichen wird mit allen Berichten zusammen." }) : null));
-  if (g) { const leute = Object.keys({ ...namen, ...Object.fromEntries(Object.values(S.mails).flatMap(m => [...metaAdr(m.von), ...(/Montageabrechnung/i.test(m.betreff || "") ? metaAdr(m.an) : [])]).map(x => [x, 1])) }).sort();
-    const sel = h("select", { class: "sel", id: "verf", "aria-label": "Verfasser", onchange: async e => { const zu = { ...(S.verf.zu || {}) }, alt = S.verf; e.target.value ? zu[g.fid] = e.target.value : delete zu[g.fid]; S.verf = { ...S.verf, zu, am: Date.now() };
-      try { await server.set("lohn", "metaverfasser", S.verf); toast("Verfasser gespeichert"); } catch (x) { S.verf = alt; toast("Nicht gespeichert: " + x.message); } neu(); } }, h("option", { value: "", text: verf.wie === "hand" ? "Automatisch erkennen" : verf.key ? `${namen[verf.key] || verf.key} (automatisch)` : "Nicht erkannt, bitte wählen" }), leute.filter(x => verf.wie === "hand" || x !== verf.key).map(x => h("option", { value: x, text: namen[x] ? `${namen[x]} (${x.split("@")[0]})` : x })));
-    sel.value = verf.wie === "hand" ? verf.key : "";
-    karte.append(zeile("Verfasser", sel, verf.wie === "kopie" ? h("span", { class: "hintline", text: "Vermutlich: Die Abrechnung kam von info@meta.de, diese Person stand mit im Empfängerfeld." }) : null)); }
-  neben.forEach(x => karte.append(zeile(x.art === "abnahme" ? "Sichtabnahme" : "Nachtrag", h("span", { text: `${fmtEUR(x.summe)} netto vom ${tag(x.datum)}` }))));
-  w.append(karte);
+  w.append(zurueck(U.sicht), kopfKarte(o.nr, o.bauvorhaben, o.plzOrt, [chip(PHASE_TON[ph], phaseText(ph)), buch ? chip(TON[s.k], TEXT[s.k]) : null].filter(Boolean),
+    kv(["KW", o.kw ? `${o.kw}/${o.jahr || ""}` : ""], ["Termin", tag(o.termin)], ["Kabinen", o.kabinen && o.kabinen !== "0" ? String(o.kabinen) : ""], ["Geld", geldText(o)],
+      ["Bericht", berichtVerschickt(o) ? "abgeschickt am " + tag(o.berichtGesendetAm || o.abschluss?.am) : o.abschluss ? "fertig, aber noch nicht abgeschickt" : "kein Montagebericht in der Montage-App"],
+      ["Abrechnung", f ? h("b", { text: fmtEUR(f.summe) }) : "noch nicht da", f ? ` netto vom ${tag(f.datum)}${f.nr && f.nr !== o.nr ? ` (Nr. ${f.nr})` : ""}` : "", g && g.ids.length > 1 ? klein("Gemeinsam für " + g.ids.map(i => S.orders[i].nr).join(", ") + ". Verglichen wird mit allen Berichten zusammen.") : "", o.abgerechnetMit ? klein("Abgerechnet mit " + o.abgerechnetMit) : ""],
+      ...neben.map(x => [x.art === "abnahme" ? "Sichtabnahme" : "Nachtrag", `${fmtEUR(x.summe)} netto vom ${tag(x.datum)}`]), g ? verfasserFeld(g) : null)));
 
-  const box = (ton, t) => h("div", { class: "note-box " + ton, style: "white-space:pre-wrap", text: t });
-  const hinweis = { abweichung: ["red", "meta hat weniger abgerechnet, als im Montagebericht steht. Stimmt der Bericht, die Abrechnung zurückweisen. Stimmt der Bericht nicht, ihn in der Montage-App korrigieren."], passt: ["green", "Alles aus dem Montagebericht ist abgerechnet."],
-    pruefen: ["amber", (a?.keinBericht ? "Zu diesem Auftrag gibt es in der Montage-App keinen Bericht mit Positionen." : "meta hat keine einzelnen Positionen geschickt.") + " Bitte selbst prüfen."], zurueck: ["blue", f?.beanstandet ? `Am ${tag(f.beanstandet.am)} an ${f.beanstandet.an || "meta"} zurückgewiesen. Sobald die korrigierte Abrechnung kommt, wird neu verglichen.\n${f.beanstandet.grund || ""}` : ""],
-    wartet: ["blue", "Die Montageabrechnung von meta ist noch nicht da."], bericht: ["amber", "Der Montagebericht ist noch nicht an meta gegangen."], rechnung: ["blue", f ? `Für Lexware Office freigegeben${f.rechnungsNr ? ". Rechnung " + f.rechnungsNr : ""}.` : ""], bezahlt: ["green", f?.rechnungsNr ? "Bezahlt. Rechnung " + f.rechnungsNr + "." : "Bezahlt."],
-    korrektur: ["amber", `meta hat eine Korrektur geschickt${f?.korrektur?.summe != null ? `: ${fmtEUR(f.korrektur.summe)} statt ${fmtEUR(f.summe)}` : ""}. Angenommen oder abgelehnt wird sie in der Montage-App.`] }[s.k];
+  const hinweis = { abweichung: ["bad", "meta hat weniger abgerechnet, als im Montagebericht steht. Stimmt der Bericht, die Abrechnung zurückweisen. Stimmt der Bericht nicht, ihn in der Montage-App korrigieren."], passt: ["ok", "Alles aus dem Montagebericht ist abgerechnet."],
+    pruefen: ["warn", (a?.keinBericht ? "Zu diesem Auftrag gibt es in der Montage-App keinen Bericht mit Positionen." : "meta hat keine einzelnen Positionen geschickt.") + " Bitte selbst prüfen."], zurueck: ["info", f?.beanstandet ? `Am ${tag(f.beanstandet.am)} an ${f.beanstandet.an || "meta"} zurückgewiesen. Sobald die korrigierte Abrechnung kommt, wird neu verglichen.\n${f.beanstandet.grund || ""}` : ""],
+    wartet: ["info", "Die Montageabrechnung von meta ist noch nicht da."], bericht: ["warn", "Der Montagebericht ist noch nicht an meta gegangen."], rechnung: ["info", f ? `Für Lexware Office freigegeben${f.rechnungsNr ? ". Rechnung " + f.rechnungsNr : ""}.` : ""], bezahlt: ["ok", f?.rechnungsNr ? "Bezahlt. Rechnung " + f.rechnungsNr + "." : "Bezahlt."],
+    korrektur: ["warn", `meta hat eine Korrektur geschickt${f?.korrektur?.summe != null ? `: ${fmtEUR(f.korrektur.summe)} statt ${fmtEUR(f.summe)}` : ""}. Angenommen oder abgelehnt wird sie in der Montage-App.`] }[s.k];
   if (a && !a.ohnePos) {
-    const sym = { fehlt: ["red", "fehlt"], quittiert: ["neutral", "ok so"], mehr: ["green", "mehr"], gleich: ["green", "stimmt"] };
-    w.append(h("section", { class: "card" }, h("div", { class: "card-h" }, h("h3", { text: "Vergleich" })), hinweis ? box(...hinweis) : null, h("div", { class: "scroll" }, h("table", { class: "tbl" }, h("thead", null, h("tr", null, h("th", { text: "Position" }), h("th", { class: "r", text: "Bericht" }), h("th", { class: "r", text: "meta" }), h("th"))),
-      h("tbody", null, a.zeilen.map(z => h("tr", { class: z.st === "fehlt" ? "bad" : "" }, h("td", { text: posLabel(z.k) }), h("td", { class: "r", text: z.a ? fmtZahl(z.a) : "–" }), h("td", { class: "r" }, h("b", { text: z.m ? fmtZahl(z.m) : "–" }), z.korr ? h("div", { class: "hintline", text: "vorher " + (z.vor ? fmtZahl(z.vor) : "–") }) : null),
-        h("td", { class: "r akt" }, pill(...sym[z.st]), offen && ["fehlt", "quittiert"].includes(z.st) ? h("button", { class: "btn small ghost", onclick: () => quittieren(g, z), text: z.st === "fehlt" ? "Ist ok so" : "Doch prüfen" }) : null)))))),
-      a.fremd.length ? h("div", { class: "card-f", text: "Weitere Positionen von meta: " + a.fremd.map(p => `${p.artikel} (${fmtZahl(nn(p.menge))})`).join(", ") }) : null));
-  } else if (hinweis?.[1]) w.append(h("section", { class: "card", style: "overflow:hidden" }, box(...hinweis)));
+    const art = { fehlt: ["bad", "fehlt"], quittiert: ["", "ok so"], mehr: ["ok", "mehr"], gleich: ["ok", "stimmt"] };
+    const zeile = z => h("tr", null, h("td", { text: posLabel(z.k) }), h("td", { text: z.a ? fmtZahl(z.a) : "–" }), h("td", z.korr ? { class: "korrigiert" } : null, h("b", { text: z.m ? fmtZahl(z.m) : "–" }), z.korr ? h("small", { text: "vorher " + (z.vor ? fmtZahl(z.vor) : "–") }) : null),
+      h("td", { class: "akt-z" }, chip(...art[z.st]), offen && ["fehlt", "quittiert"].includes(z.st) ? h("button", { class: "btn sm ghost", onclick: () => quittieren(g, z), text: z.st === "fehlt" ? "Ist ok so" : "Doch prüfen" }) : null));
+    w.append(karte("Bericht und Abrechnung im Vergleich", hinweis?.[1] ? banner(...hinweis) : null, h("table", { class: "pos" }, kopfZeile("Position", "Bericht", "meta", ""), h("tbody", null, a.zeilen.map(zeile))),
+      a.fremd.length ? h("div", { class: "small mute", style: "margin-top:10px", text: "Weitere Positionen von meta: " + a.fremd.map(p => `${p.artikel} (${fmtZahl(nn(p.menge))})`).join(", ") }) : null));
+  } else if (hinweis?.[1]) w.append(banner(...hinweis));
 
-  const knopf = (cls, t, auf, aus) => h("button", { class: "btn " + cls, onclick: auf, disabled: aus || U.busy, text: t }), zurM = (t, ziel, cls = "") => h("a", { class: "btn " + cls, href: MONTAGE + "#" + ziel, target: "_blank", rel: "noopener", text: t + " ↗" });
-  const akt = h("div", { class: "actions" }), kannZurueck = offen && !!S.orders[g.fid] && !f.lexId;
+  const knopf = (cls, t, auf) => h("button", { class: "btn block " + cls, onclick: auf, disabled: U.busy, text: t });
+  const akt = h("div", { class: "akt" }), kannZurueck = offen && !!S.orders[g.fid] && !f.lexId, inMontage = MONTAGE + "#buch~" + encodeURIComponent(o.id);
   if (U.form?.art === "zurueck" && kannZurueck) { w.append(zurueckForm(o, g)); return; }
   if (U.form?.art === "frei" && offen) { w.append(freiForm(o, g, s, a)); return; }
-  if (s.k === "korrektur") akt.append(zurM("Korrektur ansehen und entscheiden", "buch~" + encodeURIComponent(o.id), "primary"));
-  if (offen && s.k === "abweichung" && kannZurueck) akt.append(knopf("primary", "Zurückweisen", () => formAuf("zurueck", o, g, a)));
-  if (offen && !istLux(f)) akt.append(knopf(s.k === "passt" ? "accent" : "", "Für Lexware freigeben", () => { U.form = { art: "frei" }; detail(); }));
-  if (offen && istLux(f)) w.append(h("section", { class: "card", style: "overflow:hidden" }, box("blue", `Luxemburg wird von Hand in Lexware geschrieben.\n${lexZeile(f, S.orders[f.auftragId || g.fid] || o)}\n${summeText(f)} € netto, ${fmtEUR(bruttoVon(f))} brutto mit 17 % MwSt`)));
-  if (offen && s.k !== "abweichung" && kannZurueck) akt.append(knopf("", "Zurückweisen", () => formAuf("zurueck", o, g, a)));
-  if (s.k === "zurueck") akt.append(knopf("", "Rücksendung zurücknehmen", () => zuruecknehmen(g)));
-  if (o.abschluss && (offen || !g)) akt.append(zurM("Bericht korrigieren", "buch~" + encodeURIComponent(o.id)));
-  if (f?.lexId && s.k === "rechnung") akt.append(h("a", { class: "btn", href: LEX_LINK + encodeURIComponent(f.lexId), target: "_blank", rel: "noopener", text: "In Lexware öffnen ↗" }));
-  akt.append(zurM("Auftrag in der Montage-App", "a-" + encodeURIComponent(o.id), "ghost")); w.append(akt);
+  if (s.k === "korrektur") akt.append(extern("Korrektur ansehen und entscheiden", inMontage, "pri"));
+  if (s.k === "abweichung" && kannZurueck) akt.append(knopf("bad", "Zurückweisen", () => formAuf("zurueck", o, g, a)));
+  if (offen && !istLux(f)) akt.append(knopf(s.k === "passt" ? "ok" : "ghost", "Für Lexware freigeben", () => { U.form = { art: "frei" }; zeichnen(); }));
+  if (offen && istLux(f)) w.append(banner("info", `Luxemburg wird von Hand in Lexware geschrieben.\n${lexZeile(f, S.orders[f.auftragId || g.fid] || o)}\n${summeText(f)} € netto, ${fmtEUR(bruttoVon(f))} brutto mit 17 % MwSt`));
+  if (offen && s.k !== "abweichung" && kannZurueck) akt.append(knopf("ghost", "Zurückweisen", () => formAuf("zurueck", o, g, a)));
+  if (s.k === "zurueck") akt.append(knopf("ghost", "Rücksendung zurücknehmen", () => zuruecknehmen(g)));
+  if (o.abschluss && (offen || !g)) akt.append(extern("Bericht korrigieren", inMontage));
+  if (f?.lexId && s.k === "rechnung") akt.append(extern("In Lexware öffnen", LEX_LINK + encodeURIComponent(f.lexId)));
+  akt.append(extern("Auftrag in der Montage-App", MONTAGE + "#a-" + encodeURIComponent(o.id))); w.append(akt);
 }
+const kopfZeile = (...t) => h("thead", null, h("tr", null, t.map(x => h("th", { text: x }))));
 async function quittieren(g, z) { const ok = { ...(g.f.abgleich?.ok || {}) }; z.st === "fehlt" ? ok[z.k] = true : delete ok[z.k];
   try { await finSpeichern(g.fid, { abgleich: { ...(g.f.abgleich || {}), ok, am: Date.now(), von: ich.id } }); neu(); } catch (e) { toast("Nicht gespeichert: " + e.message); } }
 async function zuruecknehmen(g) { if (!U.sicher) { U.sicher = setTimeout(() => U.sicher = null, 4000); return toast("Noch einmal tippen: Die Abrechnung gilt dann wieder. Eine Mail an meta geht nicht raus."); } clearTimeout(U.sicher); U.sicher = null;
@@ -192,24 +208,26 @@ async function zuruecknehmen(g) { if (!U.sicher) { U.sicher = setTimeout(() => U
 const berichtMail = o => Object.values(S.mails).filter(m => m.aus && m.auftragId === o.id && /montagebericht@meta\.de/i.test(m.an || "") && (m.anh || []).some(x => /\.pdf$/i.test(x.name || ""))).sort((a, b) => (b.datum || 0) - (a.datum || 0))[0];
 function formAuf(art, o, g, a) {
   const o2 = S.orders[g.fid], test = istTest(o2);
-  U.form = { art, an: test ? S.settings.testEmail || "jd.brueder.meta@gmail.com" : "info@meta.de", betreff: `Montageabrechnung für Auftrag ${o2.nr} – bitte korrigieren`, gruende: new Set(), text: (a?.fehlt || []).map(fehltText).join("\n"), selbst: null, pdf: !!berichtMail(o2), sicher: false, fehler: "" }; detail();
+  U.form = { art, an: test ? S.settings.testEmail || "jd.brueder.meta@gmail.com" : "info@meta.de", betreff: `Montageabrechnung für Auftrag ${o2.nr} – bitte korrigieren`, gruende: new Set(), text: (a?.fehlt || []).map(fehltText).join("\n"), selbst: null, pdf: !!berichtMail(o2), sicher: false, fehler: "" }; zeichnen();
 }
 const grundText = F => [...F.gruende, ...F.text.split("\n").map(x => x.trim()).filter(Boolean)].map(x => "- " + x.replace(/^-\s*/, "")).join("\n");
 const brief = (F, o, f) => `Guten Tag,\n\nvielen Dank für die Montageabrechnung zu Auftrag ${o.nr}${o.bauvorhaben ? " (" + o.bauvorhaben + ")" : ""} vom ${tag(f.datum)}.\n\nBeim Prüfen ist uns aufgefallen, dass etwas nicht stimmt:\n${grundText(F) || "- …"}\n\nKönnten Sie die Abrechnung bitte korrigieren und uns neu zuschicken?${F.pdf ? " Den Montagebericht haben wir zur Kontrolle beigefügt." : ""}\n\nVielen Dank und freundliche Grüße\n${S.settings.monteurName || "JD Brüder"}`;
 function zurueckForm(o0, g) {
   const F = U.form, o = S.orders[g.fid], f = g.f, bm = berichtMail(o);
-  const mail = h("textarea", { class: "inp", id: "zMail", "aria-label": "Mail", oninput: e => { F.selbst = e.target.value; } }); mail.value = F.selbst ?? brief(F, o, f);
+  const mail = h("textarea", { class: "i", id: "zMail", style: "min-height:260px", oninput: e => { F.selbst = e.target.value; } }); mail.value = F.selbst ?? brief(F, o, f);
   const frisch = () => { if (F.selbst == null) mail.value = brief(F, o, f); };
-  const was = h("textarea", { class: "inp", id: "zWas", style: "min-height:90px", "aria-label": "Was stimmt nicht", oninput: e => { F.text = e.target.value; frisch(); } }); was.value = F.text;
-  const fuss = F.sicher ? h("div", { class: "form-foot confirm" }, h("span", { class: "note", style: "color:var(--fg)", text: `Mail an ${F.an} senden?` }), h("button", { class: "btn ghost", disabled: U.busy, onclick: () => { F.sicher = false; detail(); }, text: "Nein" }), h("button", { class: "btn accent", disabled: U.busy, onclick: () => zurueckweisen(g), text: U.busy ? "Wird gesendet …" : "Ja, zurückweisen" }))
-    : h("div", { class: "form-foot" }, h("span", { class: "note", text: "Von jd.brueder.meta@gmail.com" }), h("button", { class: "btn ghost", onclick: () => { U.form = null; detail(); }, text: "Abbrechen" }), h("button", { class: "btn primary", onclick: () => { F.fehler = !/^\S+@\S+\.\S+$/.test(F.an) ? "Bitte einen Empfänger eintragen." : !grundText(F) ? "Bitte angeben, was nicht stimmt." : ""; F.sicher = !F.fehler; detail(); }, text: "Zurückweisen" }));
-  return h("section", { class: "card composer" }, h("div", { class: "card-h" }, h("h3", { text: "Abrechnung zurückweisen" })), h("div", { class: "form" },
-    h("div", { class: "grund" }, BEAN_GRUENDE.map(x => h("button", { type: "button", class: F.gruende.has(x) ? "on" : "", "aria-pressed": F.gruende.has(x) ? "true" : "false", onclick: e => { F.gruende.has(x) ? F.gruende.delete(x) : F.gruende.add(x); e.currentTarget.classList.toggle("on"); e.currentTarget.setAttribute("aria-pressed", String(F.gruende.has(x))); frisch(); }, text: x }))),
-    h("label", { class: "hintline", for: "zWas", text: "Was stimmt nicht?" }), was, h("div", { class: "field" }, h("label", { for: "zAn", text: "An" }), h("input", { class: "inp", id: "zAn", type: "email", value: F.an, oninput: e => { F.an = e.target.value.trim(); } })), h("div", { class: "field" }, h("label", { for: "zB", text: "Betreff" }), h("input", { class: "inp", id: "zB", value: F.betreff, oninput: e => { F.betreff = e.target.value; } })), mail,
-    h("label", { class: "check" }, h("input", { type: "checkbox", checked: F.pdf, disabled: !bm, onchange: e => { F.pdf = e.target.checked; frisch(); } }), bm ? `Montagebericht vom ${tag(bm.datum)} als PDF mitschicken` : "Verschickter Montagebericht nicht im Postfach gefunden, Mail geht ohne PDF"), F.fehler ? h("div", { class: "alert", role: "alert" }, h("span", { text: F.fehler })) : null), fuss);
+  const was = h("textarea", { class: "i", id: "zWas", oninput: e => { F.text = e.target.value; frisch(); } }); was.value = F.text;
+  const l = (f, t) => h("label", { class: "f", for: f, text: t }), k = (cls, t, auf) => h("button", { class: "btn " + cls, disabled: U.busy, onclick: auf, text: t });
+  return karte("Abrechnung zurückweisen",
+    h("div", { class: "row" }, BEAN_GRUENDE.map(x => h("button", { type: "button", class: "fp" + (F.gruende.has(x) ? " on" : ""), "aria-pressed": String(F.gruende.has(x)), onclick: e => { F.gruende.has(x) ? F.gruende.delete(x) : F.gruende.add(x); e.currentTarget.classList.toggle("on"); e.currentTarget.setAttribute("aria-pressed", String(F.gruende.has(x))); frisch(); }, text: x }))),
+    l("zWas", "Was stimmt nicht?"), was, l("zAn", "An"), h("input", { class: "i", id: "zAn", type: "email", value: F.an, oninput: e => { F.an = e.target.value.trim(); } }), l("zB", "Betreff"), h("input", { class: "i", id: "zB", value: F.betreff, oninput: e => { F.betreff = e.target.value; } }), l("zMail", "Mail"), mail,
+    h("label", { class: "haken" }, h("input", { type: "checkbox", checked: F.pdf, disabled: !bm, onchange: e => { F.pdf = e.target.checked; frisch(); } }), bm ? `Montagebericht vom ${tag(bm.datum)} als PDF mitschicken` : "Verschickter Montagebericht nicht im Postfach gefunden, Mail geht ohne PDF"),
+    F.fehler ? h("div", { class: "banner bad", role: "alert", text: F.fehler }) : null, F.sicher ? banner("warn", `Mail an ${F.an} senden?`) : null,
+    h("div", { class: "grid2" }, F.sicher ? [k("ghost", "Nein", () => { F.sicher = false; zeichnen(); }), k("bad", U.busy ? "Wird gesendet …" : "Ja, zurückweisen", () => zurueckweisen(g))]
+      : [k("ghost", "Abbrechen", () => { U.form = null; zeichnen(); }), k("bad", "Zurückweisen", () => { F.fehler = !/^\S+@\S+\.\S+$/.test(F.an) ? "Bitte einen Empfänger eintragen." : !grundText(F) ? "Bitte angeben, was nicht stimmt." : ""; F.sicher = !F.fehler; zeichnen(); })]));
 }
 async function zurueckweisen(g) {
-  const F = U.form, o = S.orders[g.fid]; if (U.busy) return; U.busy = true; F.fehler = ""; detail(); let raus = false;
+  const F = U.form, o = S.orders[g.fid]; if (U.busy) return; U.busy = true; F.fehler = ""; zeichnen(); let raus = false;
   try {
     await nochOffen(g.fid);
     const attachments = [];
@@ -225,12 +243,12 @@ async function zurueckweisen(g) {
 /* ---------- Freigeben für Lexware Office ---------- */
 function freiForm(o, g, s, a) {
   const f = g.f, fehlt = a?.fehlt || [];
-  return h("section", { class: "card composer" }, h("div", { class: "card-h" }, h("h3", { text: "Für Lexware Office freigeben" })), h("div", { class: "pad" }, fehlt.length ? h("div", { class: "alert" }, h("b", { text: "Es fehlt noch etwas" }), h("span", { text: fehlt.map(fehltText).join("; ") })) : null,
-    h("span", { text: `Rechnung über ${fmtEUR(f.summe)} netto an ${kundeText(f).replace(/^\S+\s/, "")}. In Lexware wird ein Entwurf angelegt, verschickt wird noch nichts.` }), U.form.fehler ? h("div", { class: "alert", role: "alert" }, h("span", { text: U.form.fehler })) : null),
-    h("div", { class: "form-foot" }, h("button", { class: "btn ghost", disabled: U.busy, onclick: () => { U.form = null; detail(); }, text: "Abbrechen" }), h("button", { class: "btn accent", disabled: U.busy, onclick: () => freigeben(g), text: U.busy ? "Entwurf wird angelegt …" : fehlt.length ? "Trotzdem freigeben" : "Ja, freigeben" })));
+  return karte("Für Lexware Office freigeben", fehlt.length ? banner("bad", "Es fehlt noch etwas: " + fehlt.map(fehltText).join("; ")) : null,
+    h("p", { style: "margin:0 0 12px", text: `Rechnung über ${fmtEUR(f.summe)} netto an ${kundeText(f).replace(/^\S+\s/, "")}. In Lexware wird ein Entwurf angelegt, verschickt wird noch nichts.` }), U.form.fehler ? h("div", { class: "banner bad", role: "alert", text: U.form.fehler }) : null,
+    h("div", { class: "grid2" }, h("button", { class: "btn ghost", disabled: U.busy, onclick: () => { U.form = null; zeichnen(); }, text: "Abbrechen" }), h("button", { class: "btn ok", disabled: U.busy, onclick: () => freigeben(g), text: U.busy ? "Entwurf wird angelegt …" : fehlt.length ? "Trotzdem freigeben" : "Ja, freigeben" })));
 }
 async function freigeben(g) {
-  if (U.busy) return; U.busy = true; U.form.fehler = ""; detail();
+  if (U.busy) return; U.busy = true; U.form.fehler = ""; zeichnen();
   try { await nochOffen(g.fid); await finSpeichern(g.fid, { rechnungStatus: "freigegeben", freigegebenAm: Date.now() });
     let r; try { r = await server.fn("sync", { lexRechnung: g.fid }); } catch (e) { r = { fehler: e.message }; }
     const f = await server.eins("finanzen", g.fid).catch(() => null); if (f) S.fin[g.fid] = { ...f, id: g.fid };
@@ -238,25 +256,75 @@ async function freigeben(g) {
   } catch (e) { U.busy = false; U.form.fehler = e.message; neu(); }
 }
 
+/* ---------- Jahresabgleich: jede Abrechnung des Jahres mit dem Bericht verglichen ---------- */
+const JST = { fehlt: ["Fehlt etwas", "bad"], pruefen: ["Bitte prüfen", "warn"], korr: ["Von meta korrigiert", "info"], bean: ["Zurückgewiesen", "info"], ohne: ["Kein Bericht zum Vergleichen", ""], ok: ["Stimmt", "ok"], fremd: ["Anderer Monteur", ""] };
+const JF = [["fehlt", "Fehlt"], ["pruefen", "Prüfen"], ["offen", "Ohne Abrechnung"], ["korr", "Korrigiert"], ["bean", "Bei meta"], ["ohne", "Ohne Bericht"], ["ok", "Stimmt"], ["erl", "Geklärt"], ["alle", "Alle"]];
+const zuWenig = z => ["fehlt", "pruefen"].includes(z.st);
+const posKurz = z => (z.pos || []).map(([n, a, m]) => `${n} ${fmtZahl(m)} statt ${fmtZahl(a)}`).join(" · ");
+function jahrWahl() {
+  const sel = h("select", { class: "i jahr-w", "aria-label": "Jahr", onchange: e => { U.jahr = +e.target.value; U.person = null; zeichnen(); } }, jahreAlle().map(j => h("option", { value: j, text: j }))); sel.value = U.jahr; return sel;
+}
+const zahlen = (...z) => h("section", { class: "card zahlen" }, z.map(([t, v, s, ton]) => h("div", null, h("small", { text: t }), h("b", { class: ton || "", text: v }), h("small", { text: s }))));
+function jahrSeite(w) {
+  const J = jahrAbgleich(U.jahr), imF = (k, z) => k === "alle" ? !!z.st : k === "erl" ? z.erl : !z.erl && (k === "offen" ? !z.st : z.st === k), alleZ = [...J.zeilen, ...J.offen], zahl = k => alleZ.filter(z => imF(k, z)).length;
+  const sum = k => fmtEUR(J.zeilen.filter(z => imF(k, z)).reduce((s, z) => s + z.eur, 0)), stk = k => zahl(k) === 1 ? "1 Abrechnung" : zahl(k) + " Abrechnungen";
+  w.append(titel("calendar", "Jahresabgleich", J.am ? `Alle Abrechnungen aus dem Postfach, Stand ${tag(J.am)}. Neuere kommen aus der Montage-App dazu.` : "Alle Abrechnungen aus der Montage-App. Was davor nur per Mail kam, ist noch nicht dabei.", jahrWahl()),
+    zahlen(["Abrechnungen", J.zeilen.length, fmtEUR(J.zeilen.reduce((s, x) => s + (x.s || 0), 0))], ["Es fehlen", sum("fehlt"), stk("fehlt"), "rot"], ["Noch zu prüfen", sum("pruefen"), stk("pruefen"), "gelb"]));
+  mitSuche(w, "Auftrag oder Bauvorhaben suchen", pillen(JF.filter(([k]) => zahl(k) || k === U.jf || k === "fehlt").map(([k, t]) => [k, t, zahl(k)]), U.jf, k => { U.jf = k; zeichnen(); }), () => {
+    const l = alleZ.filter(x => U.q ? treffer(x.nr, x.bv, x.b, x.n) : imF(U.jf, x)), el = [];
+    if (!U.q && ["fehlt", "pruefen"].includes(U.jf)) el.push(...l.sort((a, b) => b.eur - a.eur).map(jahrKarte)); // das meiste Geld zuerst
+    else { const gr = new Map(); l.sort((a, b) => a.d < b.d ? 1 : -1).forEach(x => { const m = x.d.slice(0, 7); gr.set(m, [...(gr.get(m) || []), x]); });
+      gr.forEach((x, m) => el.push(h("div", { class: "eg-kw" }, h("span", { text: new Date(m + "-15").toLocaleDateString("de-DE", { month: "long" }) }), h("span", { text: x.length })), ...x.map(jahrKarte))); }
+    const hin = U.q ? "" : { offen: "Zu diesen Berichten liegt im Postfach keine Abrechnung. Das heißt nicht, dass sie nicht bezahlt sind. Beträge sind grob geschätzt.", ohne: "Zu diesen Abrechnungen liegt im Postfach kein Bericht mit Positionen.", pruefen: "Hier ist nicht sicher, ob etwas fehlt: schlecht lesbar, nur in der Mail erwähnt oder von meta anders aufgeteilt." }[U.jf];
+    return [...(hin && el.length ? [h("div", { class: "small mute", style: "margin:12px 2px 4px", text: hin })] : []), ...oderLeer(el, U.q ? "Nichts gefunden." : LEER)];
+  });
+}
+function jahrKarte(z) {
+  if (!z.st) return eg(z.erl ? "g" : "y", "j~" + encodeURIComponent(z.key), z.nr, null, z.n, "Bericht vom " + tag(z.d), z.erl ? "Geklärt" : "Keine Abrechnung gefunden", z.eur ? "ca. " + fmtEUR(z.eur).replace(/,\d\d/, "") : "");
+  const w = zuWenig(z) && z.eur;
+  return eg(z.erl ? "g" : BALKEN[JST[z.st][1]] || "", z.live ? "a~" + encodeURIComponent(z.o) : "j~" + encodeURIComponent(z.key), z.nr, luZ(z.lux), z.bv, z.b, z.erl ? "Geklärt" : (zuWenig(z) && posKurz(z)) || JST[z.st][0], w ? h("div", { class: "minus", text: "− " + fmtEUR(z.eur) }) : fmtEUR(z.s), tag(z.d));
+}
+function jahrFall(w) {
+  const J = jahrAbgleich(U.jahr), z = [...J.zeilen, ...J.offen].find(x => x.key === U.jz), namen = metaNamen(); w.append(zurueck("jahr", "Jahresabgleich"));
+  if (!z) return w.append(h("div", { class: "empty", text: "Diesen Eintrag gibt es nicht mehr." }));
+  const offen = !z.st, [t, ton] = offen ? ["Keine Abrechnung gefunden", "warn"] : JST[z.st], zuschlag = z.lux && z.pos?.length && z.eur ? r2(z.eur - z.pos.reduce((s, p) => s + p[3], 0)) : 0;
+  w.append(kopfKarte(z.nr, z.bv, "", [chip(z.erl ? "ok" : ton, z.erl ? "Geklärt" : t)],
+    kv(offen ? ["Bericht vom", tag(z.d)] : ["Abrechnung", h("b", { text: fmtEUR(z.s) }), ` netto vom ${tag(z.d)}`], ["Vermerk", z.b], ["Verfasser", z.von ? namen[z.von] || z.von : ""], [offen ? "Geschätzt" : z.st === "korr" ? "Nachgezahlt" : "Zu wenig", z.eur ? h("b", { class: z.st === "korr" || offen ? "" : "minus", text: (offen ? "ca. " : "") + fmtEUR(z.eur) }) : ""])));
+  if (z.pos?.length) w.append(karte("Bericht und Abrechnung im Vergleich", h("table", { class: "pos" }, kopfZeile("Position", "Bericht", "meta", "Betrag"), h("tbody", null, z.pos.map(([n, a, m, e]) => h("tr", null, h("td", { text: n }), h("td", { text: fmtZahl(a) }), h("td", null, h("b", { text: m ? fmtZahl(m) : "–" })), h("td", { text: e ? fmtEUR(e) : "–" }))), zuschlag > .005 ? h("tr", null, h("td", { text: "20 % Luxemburg" }), h("td"), h("td"), h("td", { text: fmtEUR(zuschlag) })) : null))));
+  if (z.n) w.append(banner(offen || z.st === "pruefen" ? "warn" : "info", z.n));
+  const akt = h("div", { class: "akt" });
+  if (!z.live && (z.erl || offen || zuWenig(z))) akt.append(h("button", { class: "btn block " + (z.erl ? "ghost" : "pri"), disabled: U.busy, onclick: () => geklaert(z), text: z.erl ? "Doch noch offen" : "Als geklärt abhaken" }));
+  if (z.o && S.orders[z.o]) akt.append(h("a", { class: "btn block ghost", href: "#a~" + encodeURIComponent(z.o), text: "Zum Auftrag" }));
+  w.append(akt);
+}
+async function geklaert(z) {
+  const D = S.jahr[U.jahr], alt = D.erl || {}, erl = { ...alt }; z.erl ? delete erl[z.key] : erl[z.key] = Date.now(); U.busy = true; D.erl = erl; zeichnen();
+  try { await server.upd("lohn", "abgleich" + U.jahr, { erl }); toast(z.erl ? "Wieder offen" : "Abgehakt"); } catch (e) { D.erl = alt; toast("Nicht gespeichert: " + e.message); }
+  U.busy = false; zeichnen();
+}
+
 /* ---------- Statistik ---------- */
 function statistikSeite(w) {
-  const jahre = [...new Set([new Date().getFullYear(), ...abrechnungenAlle().map(x => new Date(x.g.f.datum || Date.now()).getFullYear())])].sort((a, b) => b - a), st = statistik(U.jahr), max = Math.max(1, ...st.zeilen.map(z => z.fehler));
-  const sel = h("select", { class: "sel", "aria-label": "Jahr", onchange: e => { U.jahr = +e.target.value; U.person = null; detail(); } }, jahre.map(j => h("option", { value: j, text: j }))); sel.value = U.jahr;
-  w.append(h("button", { class: "btn small back", onclick: () => geh("pruefen"), text: "‹ Zur Liste" }), h("div", { class: "ov-head" }, h("div", null, h("h1", { text: "Wer macht die meisten Fehler?" }), h("p", { text: "Gezählt wird die erste Abrechnung zu jedem Auftrag, auch wenn sie später korrigiert wurde." })), sel),
-    h("div", { class: "kpis" }, kpi("", "Abrechnungen", st.gesamt, "von meta bekommen"), kpi("", "Geprüft", st.geprueft, st.ohneVergleich ? st.ohneVergleich + " ohne Bericht zum Vergleichen" : "alle vergleichbar"), kpi(st.falsch ? "red" : "ok", "Weicht vom Bericht ab", st.falsch, st.geprueft ? Math.round(st.falsch / st.geprueft * 100) + " % der geprüften" : "–"), kpi("", "Davon bestätigt", st.bestaetigt, "zurückgewiesen oder von meta korrigiert")));
-  const leute = h("section", { class: "card" }, h("div", { class: "card-h" }, h("h3", { text: "Verfasser" })));
-  if (!st.zeilen.length) leute.append(h("div", { class: "empty", text: "Für dieses Jahr gibt es noch keine Abrechnungen." }));
+  const st = statistik(U.jahr), max = Math.max(1, ...st.zeilen.map(z => z.fehler)), J = st.ausJahr;
+  w.append(titel("chart", "Statistik", J ? `Wer macht die meisten Fehler? Alle Abrechnungen ${U.jahr}, auch die aus dem Postfach.` : "Wer macht die meisten Fehler? Gezählt wird die erste Abrechnung zu jedem Auftrag, auch wenn sie später korrigiert wurde.", jahrWahl()),
+    zahlen(["Abrechnungen", st.gesamt, st.ohneVergleich ? st.ohneVergleich + " ohne Bericht" : "alle vergleichbar"], ["Zu wenig", st.falsch, st.geprueft ? `${Math.round(st.falsch / st.geprueft * 100)} % von ${st.geprueft}` : "–", st.falsch ? "rot" : ""], [J ? "Davon korrigiert" : "Davon bestätigt", st.bestaetigt, J ? "oder zurückgewiesen" : "von euch oder meta"]));
+  const leute = karte("Verfasser"); if (!st.zeilen.length) leute.append(h("div", { class: "empty", text: "Für dieses Jahr gibt es noch keine Abrechnungen." }));
   st.zeilen.forEach(z => { const auf = U.person === z.key;
-    leute.append(h("button", { class: "person", "aria-expanded": String(auf), onclick: () => { U.person = auf ? null : z.key; detail(); } }, h("div", { class: "p1" }, h("b", { text: z.name }), h("span", { class: "num", text: z.geprueft ? `${z.fehler} von ${z.geprueft} abweichend (${Math.round(z.quote * 100)} %)` : "nichts zu vergleichen" })), h("div", { class: "balken" }, h("i", { style: `width:${z.fehler / max * 100}%` })),
-      h("span", { class: "hintline", text: [z.fehler ? `${z.bestaetigt} davon bestätigt` : "", z.eur ? `rund ${fmtEUR(z.eur)} zu wenig` : "", Object.entries(z.pos).sort((a, b) => b[1] - a[1]).slice(0, 3).map(([k, n]) => `${posLabel(k)} ${n}×`).join(", "), z.key && z.sicher < z.anzahl ? `Verfasser bei ${z.anzahl - z.sicher} von ${z.anzahl} vermutet` : ""].filter(Boolean).join(" · ") || "keine Abweichung" })));
-    if (auf) leute.append(h("div", { class: "scroll" }, h("table", { class: "tbl" }, h("tbody", null, z.faelle.length ? z.faelle.map(x => h("tr", null, h("td", null, h("a", { href: "#a~" + encodeURIComponent(x.id), text: x.nr })), h("td", { text: x.e.pos.length ? x.e.pos.map(p => `${posLabel(p.k)}: ${fmtZahl(p.m)} statt ${fmtZahl(p.a)}`).join("; ") : "zurückgewiesen: " + String(x.e.bean?.grund || "").replace(/^- /, "") }), h("td", { class: "r" }, x.e.behoben ? pill("green", "korrigiert") : x.e.bestaetigt ? pill("red", "bestätigt") : pill("neutral", "nur abweichend")))) : h("tr", null, h("td", { text: "Keine Abweichungen." })))))); });
+    leute.append(h("button", { class: "pers", "aria-expanded": String(auf), onclick: () => { U.person = auf ? null : z.key; zeichnen(); } }, h("div", { class: "row between" }, h("b", { text: z.name }), h("span", { class: "small", text: z.geprueft ? `${z.fehler} von ${z.geprueft} zu wenig (${Math.round(z.quote * 100)} %)` : "nichts zu vergleichen" })), h("div", { class: "balken" }, h("i", { style: `width:${z.fehler / max * 100}%` })),
+      klein([z.eur ? `rund ${fmtEUR(z.eur)}` : "", z.bestaetigt ? `${z.bestaetigt} davon ${J ? "korrigiert oder zurückgewiesen" : "bestätigt"}` : "", z.pruefen ? `${z.pruefen} noch zu prüfen` : "", Object.entries(z.pos).sort((a, b) => b[1] - a[1]).slice(0, 3).map(([k, n]) => `${k} ${n}×`).join(", "), !J && z.key && z.sicher < z.anzahl ? `Verfasser bei ${z.anzahl - z.sicher} von ${z.anzahl} vermutet` : ""].filter(Boolean).join(" · ") || "keine Abweichung")));
+    if (auf) leute.append(h("div", { class: "pers-l" }, oderLeer(z.faelle.map(x => h("a", { class: "kz", href: "#" + x.ziel }, h("b", { text: x.nr }), h("span", { text: x.text }), h("em", { class: x.ton, text: x.stand }))), "Keine Abweichungen."))); });
   w.append(leute);
-  if (st.pos.length) w.append(h("section", { class: "card" }, h("div", { class: "card-h" }, h("h3", { text: "Was am häufigsten abweicht" })), h("div", { class: "scroll" }, h("table", { class: "tbl" }, h("tbody", null, st.pos.slice(0, 10).map(([k, n]) => h("tr", null, h("td", { text: posLabel(k) }), h("td", { class: "r", text: n + "×" }))))))));
-  w.append(h("p", { class: "status-line", text: "Gezählt wird, wenn meta weniger abgerechnet hat, als im Montagebericht steht. Das kann auch an einem falschen Bericht liegen. „Bestätigt“ heißt: von euch zurückgewiesen oder von meta korrigiert. meta schickt alle Abrechnungen über info@meta.de, ohne Namen im Text. Der Verfasser wird am zweiten meta-Empfänger erkannt und ist dann als „vermutlich“ gezählt. Im Auftrag lässt er sich von Hand festlegen." }));
+  if (st.pos.length) w.append(karte("Was am häufigsten fehlt", h("table", { class: "pos" }, h("tbody", null, st.pos.slice(0, 10).map(([k, n]) => h("tr", null, h("td", { text: k }), h("td", { text: n + "×" })))))));
+  w.append(h("p", { class: "small mute", style: "margin:4px 4px 0", text: "„Zu wenig“ heißt: meta hat weniger abgerechnet, als im Montagebericht steht. Das kann auch an einem falschen Bericht liegen. meta schickt alle Abrechnungen über info@meta.de, ohne Namen im Text. Der Verfasser wird am zweiten meta-Empfänger erkannt, ist also vermutet." }));
 }
 
 /* ---------- Start ---------- */
-$("#q").addEventListener("input", e => { U.q = e.target.value.trim(); if (U.bereit) { if (mobil() && (U.id || U.sicht === "statistik")) geh("alle"); else liste(); } });
+$("#aktualisieren").append(sym("refresh"));
+$("#aktualisieren").addEventListener("click", async e => {
+  if (!U.bereit) return location.reload(); if (U.form || U.busy) return toast("Bitte zuerst fertig machen oder abbrechen.");
+  const b = e.currentTarget; b.classList.add("dreht"); try { if (!TEST) await laden(); neu(); toast("Alles auf dem neuesten Stand"); } catch (x) { toast("Nicht geladen: " + x.message); } b.classList.remove("dreht");
+});
+let yAlt = 0; window.addEventListener("scroll", () => { const y = scrollY, unten = innerHeight + y > document.documentElement.scrollHeight - 40; if (Math.abs(y - yAlt) < 6 && !unten) return; document.body.classList.toggle("fab-weg", y > yAlt && y > 120 && !unten); yAlt = y; }, { passive: true });
 window.addEventListener("hashchange", ausHash);
 (async () => {
   zeichnen();

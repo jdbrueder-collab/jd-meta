@@ -1,1 +1,1 @@
-{ "name": "JD Meta-Abrechnungen", "short_name": "JD Meta", "start_url": "./", "display": "standalone", "background_color": "#f4f4f2", "theme_color": "#ffffff", "lang": "de", "icons": [{ "src": "icon-512.png", "sizes": "512x512", "type": "image/png" }] }
+{ "name": "JD Meta-Abrechnungen", "short_name": "JD Meta", "start_url": "./", "display": "standalone", "background_color": "#f5f6f8", "theme_color": "#ffffff", "lang": "de", "icons": [{ "src": "icon-512.png", "sizes": "512x512", "type": "image/png" }] }

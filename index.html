@@ -4,32 +4,27 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="robots" content="noindex">
-<title>JD Meta-Abrechnungen</title>
+<meta name="theme-color" content="#ffffff">
+<title>JD Brüder Meta</title>
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" href="icon-512.png">
 <link rel="apple-touch-icon" href="apple-touch-icon.png">
-<link rel="preconnect" href="https://fonts.googleapis.com">
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Libre+Baskerville:wght@700&display=swap">
-<link rel="stylesheet" href="app.css?v=3">
+<link rel="stylesheet" href="montage.css?v=4">
+<link rel="stylesheet" href="app.css?v=4">
 </head>
 <body>
-<div class="app">
-  <header class="top">
-    <div class="brand"><span class="mark">JD <b>BRÜDER</b></span></div>
-    <nav class="app-switch" aria-label="Bereich"><a class="on" href="#pruefen">Meta</a><a href="https://claude.ai/artifact/R8NMHQPLb44b87upMk3Gov" target="_blank" rel="noopener">Lieferanten</a></nav>
-    <label class="search"><input id="q" type="search" placeholder="Auftrag, Bauvorhaben oder Ort suchen" aria-label="Suchen"></label>
-  </header>
-  <main id="main" data-view="list">
-    <nav class="side" id="side" aria-label="Navigation"></nav>
-    <section class="list" aria-label="Berichte"><div class="list-head" id="listHead"></div><div class="rows" id="rows"></div></section>
-    <section class="detail" id="detail"></section>
-  </main>
-</div>
+<header class="top">
+  <a class="logo" href="#pruefen">JD Brüder<small>Meta</small></a>
+  <div class="sp"></div>
+  <button id="aktualisieren" class="kopf-btn" title="Neuesten Stand laden" aria-label="Aktualisieren"></button>
+</header>
+<main id="app"></main>
+<nav class="bottom" id="nav" aria-label="Menü"></nav>
 <div id="toastHost" aria-live="polite"></div>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.min.js"></script>
-<script src="config.js?v=3"></script>
-<script src="regeln.js?v=3"></script>
-<script src="statistik.js?v=3"></script>
-<script src="app.js?v=3"></script>
+<script src="config.js?v=4"></script>
+<script src="regeln.js?v=4"></script>
+<script src="statistik.js?v=4"></script>
+<script src="app.js?v=4"></script>
 </body>
 </html>

@@ -2,7 +2,7 @@
 import { readFileSync } from "node:fs";
 import assert from "node:assert/strict";
 const lies = (f) => readFileSync(new URL(f, import.meta.url), "utf8");
-const A = new Function(lies("../regeln.js") + "\n" + lies("../statistik.js") + "\nreturn { S, abgleich, abrGruppe, buchStand, buchAuftraege, verfasserVon, abrFehler, statistik, phase };")();
+const A = new Function(lies("../regeln.js") + "\n" + lies("../statistik.js") + "\nreturn { S, abgleich, abrGruppe, buchStand, buchAuftraege, verfasserVon, abrFehler, statistik, statistikLive, jahrAbgleich, phase };")();
 const { daten } = await import("./testdaten.mjs");
 Object.assign(A.S, daten());
 const k = (id) => A.buchStand(A.S.orders[id]).k;
@@ -19,12 +19,16 @@ assert.deepEqual(f2.map((z) => [z.k, z.a, z.m]), [["km", 140, 70], ["hotel_ueber
 const V = (fid) => A.verfasserVon(fid).key;
 assert.equal(V("90001"), "test-a@meta.de"); assert.equal(V("90002"), "test-b@meta.de"); assert.equal(V("90004"), "test-a@meta.de");
 assert.equal(V("90008"), "", "nur info@ → unbekannt"); assert.equal(V("90007"), "test-c@meta.de", "von Hand zugeordnet");
-const st = A.statistik(2026), z = Object.fromEntries(st.zeilen.map((x) => [x.key, x]));
+const st = A.statistikLive(2026), z = Object.fromEntries(st.zeilen.map((x) => [x.key, x]));
 assert.deepEqual([z["test-a@meta.de"].geprueft, z["test-a@meta.de"].fehler], [2, 1]);
 assert.deepEqual([z["test-b@meta.de"].geprueft, z["test-b@meta.de"].fehler], [2, 2], "offene und schon korrigierte Abrechnung zählen");
 assert.equal(z["test-c@meta.de"].fehler, 0);
 assert.equal(st.zeilen[0].key, "test-b@meta.de", "meiste Fehler zuerst");
 assert.equal(st.ohneVergleich, 1);
+const J = A.jahrAbgleich(2026), jj = A.statistik(2026), zj = Object.fromEntries(jj.zeilen.map((x) => [x.key, x])), js = (nr) => J.zeilen.find((x) => x.nr === nr).st;
+assert.equal(J.zeilen.filter((x) => !x.live).length, 5); assert.equal(J.zeilen.length, 5 + A.statistikLive(2026).gesamt, "neuere Abrechnungen kommen aus der Montage-App dazu");
+assert.deepEqual(["90001", "90002", "90004", "90006", "90008"].map(js), ["ok", "fehlt", "bean", "korr", "ohne"]);
+assert.deepEqual([zj["test-b@meta.de"].fehler, zj["test-b@meta.de"].bestaetigt, zj["test-a@meta.de"].fehler, zj["test-a@meta.de"].pruefen], [4, 2, 1, 1]);
 const ph = (id) => A.phase(A.S.orders[id]);
 assert.deepEqual(["90010", "90011", "90012", "90013", "90003", "90001", "90007"].map(ph), ["offen", "abholbereit", "arbeit", "storniert", "fertig", "rechnung", "rechnung"]);
 console.log("alle Prüfungen bestanden");
