@@ -1,0 +1,28 @@
+// Prüft die übernommenen Regeln und die Statistik mit erfundenen Daten: node dev/abgleich-test.mjs
+import { readFileSync } from "node:fs";
+import assert from "node:assert/strict";
+const lies = (f) => readFileSync(new URL(f, import.meta.url), "utf8");
+const A = new Function(lies("../regeln.js") + "\n" + lies("../statistik.js") + "\nreturn { S, abgleich, abrGruppe, buchStand, buchAuftraege, verfasserVon, abrFehler, statistik };")();
+const { daten } = await import("./testdaten.mjs");
+Object.assign(A.S, daten());
+const k = (id) => A.buchStand(A.S.orders[id]).k;
+assert.equal(k("90001"), "passt");
+assert.equal(k("90002"), "abweichung");
+assert.equal(k("90003"), "wartet");
+assert.equal(k("90004"), "zurueck");
+assert.equal(k("90005"), "bericht");
+assert.equal(k("90006"), "passt", "korrigierte Abrechnung passt jetzt");
+assert.equal(k("90007"), "rechnung");
+assert.equal(k("90008"), "pruefen", "ohne Bericht mit Positionen");
+const f2 = A.buchStand(A.S.orders["90002"]).a.fehlt;
+assert.deepEqual(f2.map((z) => [z.k, z.a, z.m]), [["km", 140, 70], ["hotel_uebernachtung", 2, 0]]);
+const V = (fid) => A.verfasserVon(fid).key;
+assert.equal(V("90001"), "test-a@meta.de"); assert.equal(V("90002"), "test-b@meta.de"); assert.equal(V("90004"), "test-a@meta.de");
+assert.equal(V("90008"), "", "nur info@ → unbekannt"); assert.equal(V("90007"), "test-c@meta.de", "von Hand zugeordnet");
+const st = A.statistik(2026), z = Object.fromEntries(st.zeilen.map((x) => [x.key, x]));
+assert.deepEqual([z["test-a@meta.de"].geprueft, z["test-a@meta.de"].fehler], [2, 1]);
+assert.deepEqual([z["test-b@meta.de"].geprueft, z["test-b@meta.de"].fehler], [2, 2], "offene und schon korrigierte Abrechnung zählen");
+assert.equal(z["test-c@meta.de"].fehler, 0);
+assert.equal(st.zeilen[0].key, "test-b@meta.de", "meiste Fehler zuerst");
+assert.equal(st.ohneVergleich, 1);
+console.log("alle Prüfungen bestanden");
