@@ -7,7 +7,7 @@ const istFormular = n => /^Image_2|^gmail_images|\.pdf$/i.test(n || ""); // so h
 const vonMeta = m => /@meta\.de/i.test(m.sender || "");
 const ohneZitat = t => String(t || "").split(/\r?\n(?:Am [^\n]*(?:\r?\n[^\n]*)?schrieb|On [^\n]*(?:\r?\n[^\n]*)?wrote|-{2,} ?(?:Urspr|Original)|Von: )/)[0].replace(/\[image:[^\]]*\]/g, "").replace(/\n{3,}/g, "\n\n").trim();
 const nurTag = d => tagIso(Date.parse(d));
-// Auftragsnummern in einem Text: „15478/1/2 und R - 45061“ → 15478 mit Teil 1 und 2, R45061
+// Auftragsnummern in einem Text: „80010/1/2 und R - 80011“ → 80010 mit Teil 1 und 2, R80011
 function nummern(t) {
   return [...String(t || "").matchAll(/(?<!\d)(?:R\s*[-–]*\s*)?(\d{5})(?!\d)((?:\s*\/\s*\d{1,2}(?!\d))*)/gi)].map(m => ({ nr: m[1], teile: m[2].match(/\d+/g) || [] }));
 }

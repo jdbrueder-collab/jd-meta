@@ -32,7 +32,7 @@ assert.deepEqual([zj["test-b@meta.de"].fehler, zj["test-b@meta.de"].bestaetigt, 
 const ph = (id) => A.phase(A.S.orders[id]);
 assert.deepEqual(["90010", "90011", "90012", "90013", "90003", "90001", "90007"].map(ph), ["offen", "abholbereit", "arbeit", "storniert", "fertig", "rechnung", "rechnung"]);
 const n = (t) => A.nummern(t).map((x) => [x.nr, ...x.teile].join("/"));
-assert.deepEqual(n("15478/1/2/3 und R - 45061"), ["15478/1/2/3", "45061"]); assert.deepEqual(n("RE260318 vom 12.04.2026"), []);
+assert.deepEqual(n("80010/1/2/3 und R - 80011"), ["80010/1/2/3", "80011"]); assert.deepEqual(n("RE990001 vom 12.04.2026"), []);
 assert.ok(A.passtNr(A.nummern("80004")[0], A.nummern("80004/2")[0])); assert.ok(!A.passtNr(A.nummern("80004/1")[0], A.nummern("80004/2")[0]));
 const R = (z, fest) => A.rechnungenZu({ b: "", ...z }, Object.values(lexindex().belege), {}, fest).map((x) => x.b.nr + x.art);
 assert.deepEqual(R({ nr: "80001", d: "2026-03-10", s: 1200 }), ["RE1"], "Nummer und Betrag");
