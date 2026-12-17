@@ -32,5 +32,29 @@ export function daten() {
     { nr: "80003", d: "2026-04-20", bv: "Beispielhalle, Testhausen", s: 450, von: "test-a@meta.de", lux: 0, b: "", st: "pruefen", eur: 41, pos: [["Stunden", 1, 0, 41]], n: "Stand nur im Mailtext." },
     { nr: "80004", d: "2026-05-05", bv: "Beispielbüro, Talstadt", s: 300, von: "test-b@meta.de", lux: 0, b: "", st: "korr", eur: 80, pos: [["Kilometer", 200, 100, 80]], n: "" },
     { nr: "80005", d: "2026-05-06", bv: "Beispielturm, Altdorf", s: 700, von: "", lux: 0, b: "", st: "ohne", eur: 0, pos: [], n: "Kein Montagebericht gefunden." }], offen: [{ nr: "80009", d: "2026-02-01", eur: 500, n: "Beispiel: grob geschätzt." }] } };
-  return { jahr, orders, fin, lohn, lohnPos, mails, settings: { monteurName: "JD Brüder GbR" }, verf: { zu: { 90007: "test-c@meta.de" }, namen: { "test-c@meta.de": "Person C (Test)" } } };
+  const belege = { 2026: { form: { r80003: [1] }, z: { "80002|2026-04-02|900": { b: [["tr80002", "2026-04-01"], ["tr80002b", "2026-03-20"]], a: ["ta80002", "a80002"] }, "80003|2026-04-20|450": { b: [["tr80003", "2026-04-19"]], a: ["tr80003", "m80003"], r: [["x3", "sammel"]] }, "80005|2026-05-06|700": { b: [] } } } };
+  return { belege, jahr, orders, fin, lohn, lohnPos, mails, settings: { monteurName: "JD Brüder GbR" }, verf: { zu: { 90007: "test-c@meta.de" }, namen: { "test-c@meta.de": "Person C (Test)" } } };
 }
+// Erfundenes Postfach und erfundene Lexware-Rechnungen für die Ansicht „Unterlagen nebeneinander“
+const blatt = (t, f = "#fff") => btoa(`<svg xmlns="http://www.w3.org/2000/svg" width="800" height="1100"><rect width="800" height="1100" fill="${f}"/><text x="60" y="120" font-size="46" font-family="sans-serif">${t}</text><path d="M60 200h680M60 280h680M60 360h680M60 440h680" stroke="#888"/></svg>`);
+const bild = (id, filename) => ({ id, filename, mimeType: "image/svg+xml", size: 9000 }), WIR = "JD <jd@example.com>", META = "meta Trennwandanlagen <info@meta.de>";
+const tabelle = (b, l) => `<table><tr><td colspan="4"><b>Bem.:</b> ${b}</td></tr><tr><th>Artikel</th><th>Menge</th><th>EP</th><th>GP</th></tr>${l.map(([n, m, e]) => `<tr><td>${n}</td><td>${m.toFixed(2)}</td><td>${e.toFixed(2)}</td><td>${(m * e).toFixed(2)}</td></tr>`).join("")}</table>`;
+const mail = (id, sender, date, subject, plaintextBody, attachments = [], htmlBody = "") => ({ id, sender, date: date + "T10:00:00.000Z", subject, plaintextBody, attachments, htmlBody });
+const VERLAUF = {
+  tr80002: [mail("r80002", WIR, "2026-04-01", "80002 Beispielbad", "Guten Tag,\n\nanbei der Bericht. 2 × Sonderhöhe.\n\nAm Mi., 1. Apr. 2026 schrieb Person:\n> alt", [bild("1", "Image_260401_1.svg"), bild("2", "Image_260401_2.svg"), bild("3", "IMG_1.svg"), bild("4", "IMG_2.svg")])],
+  tr80002b: [mail("r80002b", WIR, "2026-03-20", "80002 erster Teil", "Nur Text, kein Formular.")],
+  ta80002: [mail("a80002", META, "2026-04-02", "Montageabrechnung für Auftrag 80002", "", [], tabelle("Pos.1+2", [["Auftragspauschale", 1, 58], ["13 mm Vorderfront", 16, 43.75], ["D-KM", 177.5, 0.8]]))],
+  tr80003: [mail("r80003", WIR, "2026-04-19", "80003", "Stunden stehen im Text.", [bild("1", "IMG_9.svg"), bild("2", "IMG_10.svg")]), mail("m80003", "Person A <test-a@meta.de>", "2026-04-20", "Re: 80003", "Hier die Aufstellung", [bild("3", "image.png")])],
+  tb90002: [mail("b90002", WIR, "2026-12-07", "Montagebericht 90002", "", [{ id: "a1", filename: "Montagebericht_90002.pdf", mimeType: "application/pdf" }])],
+  t90002: [mail("x90002", META, "2026-12-12", "Montageabrechnung für Auftrag 90002", "", [], tabelle("", [["Auftragspauschale", 1, 58], ["D-KM", 70, 0.8]]))] };
+export function postfach({ tool, args, lexDatei }) {
+  if (lexDatei) return { pdf: "JVBERi0=" };
+  if (tool === "get_thread") return { payload: { messages: VERLAUF[args.threadId] || [] } };
+  if (tool === "search_threads") return { payload: { threads: Object.entries(VERLAUF).filter(([, m]) => args.query.includes("to:montagebericht") ? m[0].sender === WIR && m[0].subject.includes(args.query.split(" ").pop()) : m.some(x => x.sender !== WIR && x.subject.includes(args.query.split(" ").pop()))).map(([id]) => ({ id })) } };
+  if (tool === "download_gmail_attachment") return { content: [{ data: args.mimeType === "application/pdf" ? "JVBERi0=" : blatt(args.messageId + " Anhang " + args.attachmentId) }] };
+  return { payload: {} };
+}
+const re = (id, nr, datum, netto, status, text, x = {}) => ({ id, nr, datum: datum + "T00:00:00.000+02:00", netto, betrag: netto, offen: 0, status, typ: "invoice", land: "DE", kunde: "Beispielkunde", text: "Rechnung · " + text, ...x });
+export const lexindex = () => ({ stand: new Date("2026-12-15T09:00:00").getTime(), belege: Object.fromEntries([
+  re("x1", "RE1", "2026-03-12", 1200, "paid", "Bauleistungen Auftrag 80001 (Beispielschule)"), re("x2", "RE2", "2026-04-04", 910, "open", "Bauleistungen Auftrag 80002 (Beispielbad)"), re("x2s", "RE2S", "2026-04-03", 900, "voided", "Bauleistungen Auftrag 80002"),
+  re("x3", "RE3", "2026-05-01", 1500, "paid", "80001-0 · 80003-0"), re("x4", "RE4", "2026-05-07", 300, "paid", "Auftrag 80004/2"), re("x7", "RE999", "2026-12-13", 464.7, "open", "ohne Nummer")].map(b => [b.id, b])) });

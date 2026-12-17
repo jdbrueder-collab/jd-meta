@@ -33,8 +33,8 @@ const server = {
   async fn(name, body) { const { data, error } = await sb.functions.invoke(name, { body }); if (error) { let m = ""; try { m = (await error.context.json()).message; } catch (e) { /* keine Einzelheiten */ } throw new Error(m || "Server nicht erreichbar"); } return data; }
 };
 async function laden() {
-  const [orders, fin, lohn, mails, pos, allg, verf, j26] = await Promise.all([server.spalte("auftraege"), server.spalte("finanzen"), server.spalte("lohnberichte"), server.mails(), server.eins("einstellungen", "lohnpositionen"), server.eins("einstellungen", "allgemein"), server.eins("lohn", "metaverfasser"), server.eins("lohn", "abgleich2026")]);
-  Object.assign(S, { orders, fin, lohn, mails, lohnPos: pos?.items || [], settings: allg || {}, verf: verf || {}, jahr: j26 ? { 2026: j26 } : {} });
+  const [orders, fin, lohn, mails, pos, allg, verf, j26, b26] = await Promise.all([server.spalte("auftraege"), server.spalte("finanzen"), server.spalte("lohnberichte"), server.mails(), server.eins("einstellungen", "lohnpositionen"), server.eins("einstellungen", "allgemein"), server.eins("lohn", "metaverfasser"), server.eins("lohn", "abgleich2026"), server.eins("lohn", "belege2026")]);
+  Object.assign(S, { orders, fin, lohn, mails, lohnPos: pos?.items || [], settings: allg || {}, verf: verf || {}, jahr: j26 ? { 2026: j26 } : {}, belege: b26 ? { 2026: b26 } : {} });
 }
 async function finSpeichern(fid, patch) { await server.upd("finanzen", fid, patch); S.fin[fid] = { ...S.fin[fid], ...patch }; }
 // Unmittelbar vor jedem Schritt nachsehen, ob in der Montage-App inzwischen etwas passiert ist
@@ -184,6 +184,7 @@ function auftrag(w, o) {
       a.fremd.length ? h("div", { class: "small mute", style: "margin-top:10px", text: "Weitere Positionen von meta: " + a.fremd.map(p => `${p.artikel} (${fmtZahl(nn(p.menge))})`).join(", ") }) : null));
   } else if (hinweis?.[1]) w.append(banner(...hinweis));
 
+  if (!U.form && (f || o.abschluss)) w.append(unterlagen(belegFall(o, g)));
   const knopf = (cls, t, auf) => h("button", { class: "btn block " + cls, onclick: auf, disabled: U.busy, text: t });
   const akt = h("div", { class: "akt" }), kannZurueck = offen && !!S.orders[g.fid] && !f.lexId, inMontage = MONTAGE + "#buch~" + encodeURIComponent(o.id);
   if (U.form?.art === "zurueck" && kannZurueck) { w.append(zurueckForm(o, g)); return; }
@@ -198,6 +199,12 @@ function auftrag(w, o) {
   if (f?.lexId && s.k === "rechnung") akt.append(extern("In Lexware öffnen", LEX_LINK + encodeURIComponent(f.lexId)));
   akt.append(extern("Auftrag in der Montage-App", MONTAGE + "#a-" + encodeURIComponent(o.id))); w.append(akt);
 }
+// Derselbe Fall im Jahresabgleich hat vielleicht schon fest zugeordnete Unterlagen
+function belegFall(o, g) {
+  const f = g?.f, d = tagIso(f?.datum || o.berichtGesendetAm || o.abschluss?.am), alle = jahrAbgleich(+d.slice(0, 4)).zeilen, j = f && alle.find(x => !x.live && x.o === o.id && x.d === d && Math.abs(x.s - f.summe) < .02), key = j?.key || "a|" + o.id;
+  return { key, nr: f?.nr || o.nr, d, s: f ? korrStand(f)?.summe ?? f.summe : 0, b: j?.b || "", offen: !f, fid: g?.fid, oIds: g?.ids || [o.id], summen: andereSummen(alle, f?.nr || o.nr, j?.key || "live|" + g?.fid) };
+}
+const andereSummen = (l, nr, key) => { const n = nummern(nr).map(x => x.nr); return l.filter(x => x.key !== key && nummern(x.nr).some(y => n.includes(y.nr))).map(x => x.s); };
 const kopfZeile = (...t) => h("thead", null, h("tr", null, t.map(x => h("th", { text: x }))));
 async function quittieren(g, z) { const ok = { ...(g.f.abgleich?.ok || {}) }; z.st === "fehlt" ? ok[z.k] = true : delete ok[z.k];
   try { await finSpeichern(g.fid, { abgleich: { ...(g.f.abgleich || {}), ok, am: Date.now(), von: ich.id } }); neu(); } catch (e) { toast("Nicht gespeichert: " + e.message); } }
@@ -292,6 +299,7 @@ function jahrFall(w) {
     kv(offen ? ["Bericht vom", tag(z.d)] : ["Abrechnung", h("b", { text: fmtEUR(z.s) }), ` netto vom ${tag(z.d)}`], ["Vermerk", z.b], ["Verfasser", z.von ? namen[z.von] || z.von : ""], [offen ? "Geschätzt" : z.st === "korr" ? "Nachgezahlt" : "Zu wenig", z.eur ? h("b", { class: z.st === "korr" || offen ? "" : "minus", text: (offen ? "ca. " : "") + fmtEUR(z.eur) }) : ""])));
   if (z.pos?.length) w.append(karte("Bericht und Abrechnung im Vergleich", h("table", { class: "pos" }, kopfZeile("Position", "Bericht", "meta", "Betrag"), h("tbody", null, z.pos.map(([n, a, m, e]) => h("tr", null, h("td", { text: n }), h("td", { text: fmtZahl(a) }), h("td", null, h("b", { text: m ? fmtZahl(m) : "–" })), h("td", { text: e ? fmtEUR(e) : "–" }))), zuschlag > .005 ? h("tr", null, h("td", { text: "20 % Luxemburg" }), h("td"), h("td"), h("td", { text: fmtEUR(zuschlag) })) : null))));
   if (z.n) w.append(banner(offen || z.st === "pruefen" ? "warn" : "info", z.n));
+  w.append(unterlagen({ ...z, offen, oIds: z.o ? [z.o] : [], summen: andereSummen(J.zeilen, z.nr, z.key) }));
   const akt = h("div", { class: "akt" });
   if (!z.live && (z.erl || offen || zuWenig(z))) akt.append(h("button", { class: "btn block " + (z.erl ? "ghost" : "pri"), disabled: U.busy, onclick: () => geklaert(z), text: z.erl ? "Doch noch offen" : "Als geklärt abhaken" }));
   if (z.o && S.orders[z.o]) akt.append(h("a", { class: "btn block ghost", href: "#a~" + encodeURIComponent(z.o), text: "Zum Auftrag" }));
@@ -329,8 +337,8 @@ window.addEventListener("hashchange", ausHash);
 (async () => {
   zeichnen();
   try {
-    if (TEST) { const d = (await import("./dev/testdaten.mjs")).daten(); Object.assign(S, d); ich = { id: "test" }; const ms = t => new Promise(r => setTimeout(r, t)); window.JD_TEST = [];
-      Object.assign(server, { eins: async (c, i) => c === "finanzen" ? { ...S.fin[i] } : null, upd: async (...x) => { await ms(150); window.JD_TEST.push(["upd", ...x]); }, set: async (...x) => { window.JD_TEST.push(["set", ...x]); }, fn: async (n, b) => { await ms(300); window.JD_TEST.push([n, b]); if (b.tool === "get_thread") return { payload: { messages: [{ id: "b90002", attachments: [{ id: "a1", filename: "Montagebericht_90002.pdf" }] }] } }; if (b.tool === "download_gmail_attachment") return { content: [{ data: "JVBERi0=" }] }; return { ok: true, payload: {} }; } });
+    if (TEST) { const T = await import("./dev/testdaten.mjs"), d = T.daten(); Object.assign(S, d); ich = { id: "test" }; const ms = t => new Promise(r => setTimeout(r, t)); window.JD_TEST = [];
+      Object.assign(server, { eins: async (c, i) => c === "finanzen" ? { ...S.fin[i] } : i === "lexindex" ? T.lexindex() : null, upd: async (...x) => { await ms(150); window.JD_TEST.push(["upd", ...x]); }, set: async (...x) => { window.JD_TEST.push(["set", ...x]); }, fn: async (n, b) => { await ms(300); window.JD_TEST.push([n, b]); return (b.tool || b.lexDatei) ? T.postfach(b) : { ok: true, payload: {} }; } });
     } else {
       sb = supabase.createClient(JD_CONFIG.url, JD_CONFIG.key, { auth: { persistSession: true, autoRefreshToken: true } });
       const { data: { session } } = await sb.auth.getSession(); ich = (session || await anmelden()).user;

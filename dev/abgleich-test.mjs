@@ -2,8 +2,8 @@
 import { readFileSync } from "node:fs";
 import assert from "node:assert/strict";
 const lies = (f) => readFileSync(new URL(f, import.meta.url), "utf8");
-const A = new Function(lies("../regeln.js") + "\n" + lies("../statistik.js") + "\nreturn { S, abgleich, abrGruppe, buchStand, buchAuftraege, verfasserVon, abrFehler, statistik, statistikLive, jahrAbgleich, phase };")();
-const { daten } = await import("./testdaten.mjs");
+const A = new Function(lies("../regeln.js") + "\n" + lies("../statistik.js") + "\nconst matchMedia = () => ({});\n" + lies("../belege.js") + "\nreturn { nummern, passtNr, rechnungenZu, ohneZitat, S, abgleich, abrGruppe, buchStand, buchAuftraege, verfasserVon, abrFehler, statistik, statistikLive, jahrAbgleich, phase };")();
+const { daten, lexindex } = await import("./testdaten.mjs");
 Object.assign(A.S, daten());
 const k = (id) => A.buchStand(A.S.orders[id]).k;
 assert.equal(k("90001"), "passt");
@@ -31,4 +31,14 @@ assert.deepEqual(["90001", "90002", "90004", "90006", "90008"].map(js), ["ok", "
 assert.deepEqual([zj["test-b@meta.de"].fehler, zj["test-b@meta.de"].bestaetigt, zj["test-a@meta.de"].fehler, zj["test-a@meta.de"].pruefen], [4, 2, 1, 1]);
 const ph = (id) => A.phase(A.S.orders[id]);
 assert.deepEqual(["90010", "90011", "90012", "90013", "90003", "90001", "90007"].map(ph), ["offen", "abholbereit", "arbeit", "storniert", "fertig", "rechnung", "rechnung"]);
+const n = (t) => A.nummern(t).map((x) => [x.nr, ...x.teile].join("/"));
+assert.deepEqual(n("15478/1/2/3 und R - 45061"), ["15478/1/2/3", "45061"]); assert.deepEqual(n("RE260318 vom 12.04.2026"), []);
+assert.ok(A.passtNr(A.nummern("80004")[0], A.nummern("80004/2")[0])); assert.ok(!A.passtNr(A.nummern("80004/1")[0], A.nummern("80004/2")[0]));
+const R = (z, fest) => A.rechnungenZu({ b: "", ...z }, Object.values(lexindex().belege), {}, fest).map((x) => x.b.nr + x.art);
+assert.deepEqual(R({ nr: "80001", d: "2026-03-10", s: 1200 }), ["RE1"], "Nummer und Betrag");
+assert.deepEqual(R({ nr: "80002", d: "2026-04-02", s: 900 }), ["RE2"], "storniert zählt nicht, anderer Betrag wird gezeigt");
+assert.deepEqual(R({ nr: "80002", d: "2026-04-02", s: 900, summen: [910] }), [], "gehört schon zu einer anderen Abrechnung");
+assert.deepEqual(R({ nr: "80003", d: "2026-04-20", s: 450 }, [["x3", "sammel"]]), ["RE3sammel"]);
+assert.deepEqual(R({ nr: "80004/1", d: "2026-05-05", s: 300 }), [], "anderer Teil"); assert.deepEqual(R({ nr: "90007", fid: "90007", d: "2026-12-12", s: 1 }), ["RE999"], "von der Montage-App geschrieben");
+assert.equal(A.ohneZitat("Hallo\nAm Mi., 1. Apr. 2026 schrieb X:\n> alt"), "Hallo");
 console.log("alle Prüfungen bestanden");
