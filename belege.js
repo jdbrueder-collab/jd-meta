@@ -60,8 +60,10 @@ async function berichtMails(z) {
 async function abrechnungMails(z) {
   const e = eintragZu(z); if (e?.a) { const l = (await verlauf(e.a[0])).filter(m => e.a.slice(1).includes(m.id)), mitBlatt = l.filter(m => m.attachments?.length || /<table/i.test(m.htmlBody)); return mitBlatt.length ? mitBlatt : l; } // Die erste Mail heißt wie ihr Verlauf
   const f = z.fid ? S.fin[z.fid] : null, k = S.mails["m_" + (f?.mailId || "")]; if (k?.threadId) return (await verlauf(k.threadId)).filter(m => m.id === f.mailId);
-  for (const n of [...new Set(nummern(z.nr).map(x => x.nr))]) { const l = []; for (const id of await suchen(`from:meta.de ${n}`)) l.push(...(await verlauf(id)).filter(m => vonMeta(m) && nurTag(m.date) === z.d && (m.subject + m.plaintextBody + m.htmlBody).includes(n))); if (l.length) return l; }
-  return [];
+  for (const n of [...new Set(nummern(z.nr).map(x => x.nr))]) { const l = []; for (const id of await suchen(`from:meta.de ${n}`)) l.push(...(await verlauf(id)).filter(m => vonMeta(m) && nurTag(m.date) === z.d && (m.subject + m.plaintextBody + m.htmlBody).includes(n))); const t = l.filter(m => /^Montageabrechnung/i.test(m.subject)); if (t.length) return t; }
+  // Oft schickt meta die Aufstellung nur als Antwort auf den Bericht, manchmal erst Tage später
+  const l = []; for (const [id] of await berichtMails(z)) l.push(...(await verlauf(id)).filter(m => vonMeta(m) && (m.attachments || []).some(x => /^image\.png$|\.pdf$/i.test(x.filename))));
+  const ab = m => Math.abs(Date.parse(m.date) - Date.parse(z.d)); return l.sort((x, y) => ab(x) - ab(y)).slice(0, 1);
 }
 
 /* ---------- Anzeige ---------- */
