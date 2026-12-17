@@ -2,7 +2,7 @@
 import { readFileSync } from "node:fs";
 import assert from "node:assert/strict";
 const lies = (f) => readFileSync(new URL(f, import.meta.url), "utf8");
-const A = new Function(lies("../regeln.js") + "\n" + lies("../statistik.js") + "\nconst matchMedia = () => ({});\n" + lies("../belege.js") + "\nreturn { nummern, passtNr, rechnungenZu, ohneZitat, S, abgleich, abrGruppe, buchStand, buchAuftraege, verfasserVon, abrFehler, statistik, statistikLive, jahrAbgleich, phase };")();
+const A = new Function(lies("../regeln.js") + "\n" + lies("../statistik.js") + "\nconst matchMedia = () => ({});\n" + lies("../belege.js") + "\nreturn { nummern, passtNr, rechnungenZu, sichtStand, istSicht, ohneZitat, S, abgleich, abrGruppe, buchStand, buchAuftraege, verfasserVon, abrFehler, statistik, statistikLive, jahrAbgleich, phase };")();
 const { daten, lexindex } = await import("./testdaten.mjs");
 Object.assign(A.S, daten());
 const k = (id) => A.buchStand(A.S.orders[id]).k;
@@ -41,4 +41,8 @@ assert.deepEqual(R({ nr: "80002", d: "2026-04-02", s: 900, summen: [910] }), [],
 assert.deepEqual(R({ nr: "80003", d: "2026-04-20", s: 450 }, [["x3", "sammel"]]), ["RE3sammel"]);
 assert.deepEqual(R({ nr: "80004/1", d: "2026-05-05", s: 300 }), [], "anderer Teil"); assert.deepEqual(R({ nr: "90007", fid: "90007", d: "2026-12-12", s: 1 }), ["RE999"], "von der Montage-App geschrieben");
 assert.equal(A.ohneZitat("Hallo\nAm Mi., 1. Apr. 2026 schrieb X:\n> alt"), "Hallo");
+const si = (z) => { const r = A.sichtStand(z); return r && Object.entries(r).filter(([, l]) => l.length).map(([n]) => n).join(); }, jz = (nr) => J.zeilen.find((x) => x.nr === nr);
+assert.deepEqual(["80001", "80002", "80004"].map((nr) => si(jz(nr))), [null, "fest", "verschickt"], "Sichtabnahme aus der festen Zuordnung");
+assert.deepEqual(["90001", "90002", "90007", "90003"].map((id) => si({ key: "a|" + id, d: "2026-12-12", oIds: [id] })), ["anfrage", "unter", "zurueck,anfrage", null], "Sichtabnahme aus der Montage-App und den Mails");
+assert.ok(A.istSicht("Meta-e-Zustandsfestellung_TB.pdf") && !A.istSicht("Montagebericht_90001.pdf"));
 console.log("alle Prüfungen bestanden");

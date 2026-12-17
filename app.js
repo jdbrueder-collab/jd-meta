@@ -30,6 +30,7 @@ const server = {
   async eins(col, id) { const { data, error } = await sb.from("docs").select("data").eq("col", col).eq("id", id).maybeSingle(); if (error) throw new Error(error.message); return data?.data || null; },
   async upd(col, id, patch) { const { error } = await sb.rpc("doc_update", { p_col: col, p_id: id, p_patch: patch }); if (error) throw new Error(error.message); },
   async set(col, id, data) { const { error } = await sb.from("docs").upsert({ col, id, data, updated_at: new Date().toISOString() }); if (error) throw new Error(error.message); },
+  async datei(id) { const { data, error } = await sb.storage.from("assets").download(id); if (error) throw new Error(error.message || "Datei nicht gefunden"); return data; },
   async fn(name, body) { const { data, error } = await sb.functions.invoke(name, { body }); if (error) { let m = ""; try { m = (await error.context.json()).message; } catch (e) { /* keine Einzelheiten */ } throw new Error(m || "Server nicht erreichbar"); } return data; }
 };
 async function laden() {
@@ -338,7 +339,7 @@ window.addEventListener("hashchange", ausHash);
   zeichnen();
   try {
     if (TEST) { const T = await import("./dev/testdaten.mjs"), d = T.daten(); Object.assign(S, d); ich = { id: "test" }; const ms = t => new Promise(r => setTimeout(r, t)); window.JD_TEST = [];
-      Object.assign(server, { eins: async (c, i) => c === "finanzen" ? { ...S.fin[i] } : i === "lexindex" ? T.lexindex() : null, upd: async (...x) => { await ms(150); window.JD_TEST.push(["upd", ...x]); }, set: async (...x) => { window.JD_TEST.push(["set", ...x]); }, fn: async (n, b) => { await ms(300); window.JD_TEST.push([n, b]); return (b.tool || b.lexDatei) ? T.postfach(b) : { ok: true, payload: {} }; } });
+      Object.assign(server, { eins: async (c, i) => c === "finanzen" ? { ...S.fin[i] } : i === "lexindex" ? T.lexindex() : null, upd: async (...x) => { await ms(150); window.JD_TEST.push(["upd", ...x]); }, set: async (...x) => { window.JD_TEST.push(["set", ...x]); }, datei: async id => T.datei(id), fn: async (n, b) => { await ms(300); window.JD_TEST.push([n, b]); return (b.tool || b.lexDatei) ? T.postfach(b) : { ok: true, payload: {} }; } });
     } else {
       sb = supabase.createClient(JD_CONFIG.url, JD_CONFIG.key, { auth: { persistSession: true, autoRefreshToken: true } });
       const { data: { session } } = await sb.auth.getSession(); ich = (session || await anmelden()).user;

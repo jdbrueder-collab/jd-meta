@@ -23,6 +23,8 @@ export function daten() {
   orders["90012"] = { ...orders["90010"], id: "90012", nr: "90012", terminStatus: "fest", termin: T + 5 * D };
   orders["90013"] = { ...orders["90010"], id: "90013", nr: "R-90013", storniert: { am: T } };
   mails.m_b90002 = { msgId: "b90002", threadId: "tb90002", aus: true, von: "JD <jd@example.com>", an: "montagebericht@meta.de", datum: T - 8 * D, betreff: "Montagebericht 90002", auftragId: "90002", anh: [{ name: "Montagebericht_90002.pdf", mime: "application/pdf", size: 40000 }] };
+  orders["90002"].unterschrift = { am: T - 9 * D, name: "Testperson", assetId: "unterschrift" }; orders["90001"].abnahmeAnfrage = { am: T - 2 * D, an: "bau@example.com", frist: T + 5 * D }; orders["90007"].abnahmeAnfrage = orders["90001"].abnahmeAnfrage;
+  mails.m_s90007 = { msgId: "s90007", threadId: "ts90007", von: "Bau <bau@example.com>", an: "jd@example.com", datum: T - D, betreff: "AW: Sichtabnahme 90007", auftragId: "90007", anh: [{ name: "Sichtabnahme_90007.svg" }] };
   mails.m_n1 = { msgId: "n1", threadId: "tn1", von: "Person A (Test) <test-a@meta.de>", an: "jd@example.com", datum: T, betreff: "Hallo", auftragId: "", anh: [] };
   const lohnPos = [["auftragspauschale", "Auftragspauschale"], ["vorderfront", "Vorderfront"], ["trennwand", "Trennwand"], ["hotel_uebernachtung", "Übernachtung"]].map(([k, label]) => ({ k, label, einheit: "Stück" }));
   // Jahresabgleich (lohn/abgleich2026): st = ok, fehlt, pruefen, korr, bean, ohne, fremd; pos = [Name, Bericht, meta, Betrag]
@@ -32,7 +34,7 @@ export function daten() {
     { nr: "80003", d: "2026-04-20", bv: "Beispielhalle, Testhausen", s: 450, von: "test-a@meta.de", lux: 0, b: "", st: "pruefen", eur: 41, pos: [["Stunden", 1, 0, 41]], n: "Stand nur im Mailtext." },
     { nr: "80004", d: "2026-05-05", bv: "Beispielbüro, Talstadt", s: 300, von: "test-b@meta.de", lux: 0, b: "", st: "korr", eur: 80, pos: [["Kilometer", 200, 100, 80]], n: "" },
     { nr: "80005", d: "2026-05-06", bv: "Beispielturm, Altdorf", s: 700, von: "", lux: 0, b: "", st: "ohne", eur: 0, pos: [], n: "Kein Montagebericht gefunden." }], offen: [{ nr: "80009", d: "2026-02-01", eur: 500, n: "Beispiel: grob geschätzt." }] } };
-  const belege = { 2026: { form: { r80003: [1] }, z: { "80002|2026-04-02|900": { b: [["tr80002", "2026-04-01"], ["tr80002b", "2026-03-20"]], a: ["ta80002", "a80002"] }, "80003|2026-04-20|450": { b: [["tr80003", "2026-04-19"]], a: ["tr80003", "m80003"], r: [["x3", "sammel"]] }, "80005|2026-05-06|700": { b: [] } } } };
+  const belege = { 2026: { form: { r80003: [1] }, z: { "80002|2026-04-02|900": { b: [["tr80002", "2026-04-01"], ["tr80002b", "2026-03-20"]], a: ["ta80002", "a80002"], s: [["tr80002", "r80002", 1]] }, "80003|2026-04-20|450": { b: [["tr80003", "2026-04-19"]], a: ["tr80003", "m80003"], r: [["x3", "sammel"]] }, "80004|2026-05-05|300": { sv: [["ts80004", "s80004", 0]] }, "80005|2026-05-06|700": { b: [] } } } };
   return { belege, jahr, orders, fin, lohn, lohnPos, mails, settings: { monteurName: "JD Brüder GbR" }, verf: { zu: { 90007: "test-c@meta.de" }, namen: { "test-c@meta.de": "Person C (Test)" } } };
 }
 // Erfundenes Postfach und erfundene Lexware-Rechnungen für die Ansicht „Unterlagen nebeneinander“
@@ -40,7 +42,10 @@ const blatt = (t, f = "#fff") => btoa(`<svg xmlns="http://www.w3.org/2000/svg" w
 const bild = (id, filename) => ({ id, filename, mimeType: "image/svg+xml", size: 9000 }), WIR = "JD <jd@example.com>", META = "meta Trennwandanlagen <info@meta.de>";
 const tabelle = (b, l) => `<table><tr><td colspan="4"><b>Bem.:</b> ${b}</td></tr><tr><th>Artikel</th><th>Menge</th><th>EP</th><th>GP</th></tr>${l.map(([n, m, e]) => `<tr><td>${n}</td><td>${m.toFixed(2)}</td><td>${e.toFixed(2)}</td><td>${(m * e).toFixed(2)}</td></tr>`).join("")}</table>`;
 const mail = (id, sender, date, subject, plaintextBody, attachments = [], htmlBody = "") => ({ id, sender, date: date + "T10:00:00.000Z", subject, plaintextBody, attachments, htmlBody });
+export const datei = () => new Blob(['<svg xmlns="http://www.w3.org/2000/svg" width="300" height="90"><path d="M10 60q40-90 70 0t70-10 60 5 70-20" fill="none" stroke="#000" stroke-width="4"/></svg>'], { type: "image/svg+xml" });
 const VERLAUF = {
+  ts80004: [mail("s80004", WIR, "2026-05-04", "Abnahme 80004", "Bitte unterschreiben.", [bild("1", "Abnahme.svg")])],
+  ts90007: [mail("s90007", "Bau <bau@example.com>", "2026-12-14", "AW: Sichtabnahme 90007", "Anbei die unterschriebene Sichtabnahme.", [bild("1", "logo.svg"), bild("2", "Sichtabnahme_90007.svg")])],
   tr80002: [mail("r80002", WIR, "2026-04-01", "80002 Beispielbad", "Guten Tag,\n\nanbei der Bericht. 2 × Sonderhöhe.\n\nAm Mi., 1. Apr. 2026 schrieb Person:\n> alt", [bild("1", "Image_260401_1.svg"), bild("2", "Image_260401_2.svg"), bild("3", "IMG_1.svg"), bild("4", "IMG_2.svg")])],
   tr80002b: [mail("r80002b", WIR, "2026-03-20", "80002 erster Teil", "Nur Text, kein Formular.")],
   ta80002: [mail("a80002", META, "2026-04-02", "Montageabrechnung für Auftrag 80002", "", [], tabelle("Pos.1+2", [["Auftragspauschale", 1, 58], ["13 mm Vorderfront", 16, 43.75], ["D-KM", 177.5, 0.8]]))],

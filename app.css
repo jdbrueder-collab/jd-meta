@@ -36,5 +36,8 @@ table.pos td{vertical-align:top}
 .u-wahl{margin-bottom:10px;flex-wrap:wrap}.u-rg{border-top:1px solid var(--line);padding:12px 0;display:grid;gap:8px;justify-items:start}.u-rg>.row,.u-rg>dl,.u-rg>.u-text,.u-rg>div{width:100%}.u-rg .u-text{margin:0}
 .u-fuss{border-top:1px solid var(--line);padding-top:10px;display:flex;flex-wrap:wrap;gap:8px;align-items:center;justify-content:space-between}
 @media(min-width:1000px){.unterlagen{width:min(1500px,calc(100vw - 48px));position:relative;left:50%;transform:translateX(-50%)}.u-seg{display:none}.u-t{display:block}.u-g{display:grid;grid-template-columns:1.25fr 1fr 1fr;gap:22px;align-items:start}.u-t+.u-t{position:sticky;top:72px;max-height:calc(100vh - 90px);overflow:auto}}
+.u-sign .u-bild{background:#fff;padding:8px;max-width:260px}.u-ohne{border-top:1px solid var(--line);margin-top:14px;padding-top:10px}
+@media(min-width:1000px){.u-g.vier{grid-template-columns:1fr 1fr}.u-g.vier .u-t{position:static;max-height:none}}
+@media(min-width:1500px){.unterlagen:has(.vier){width:min(2000px,calc(100vw - 48px))}.u-g.vier{grid-template-columns:repeat(4,minmax(0,1fr))}.u-g.vier .u-t+.u-t{position:sticky;max-height:calc(100vh - 90px)}}
 .gr{position:fixed;inset:0;z-index:90;background:#14171c;display:flex;flex-direction:column}.gr-k{display:flex;gap:8px;padding:calc(8px + env(safe-area-inset-top)) 10px 8px;align-items:center}.gr-k .sp{flex:1}.gr-k .btn{min-height:44px;min-width:44px}
 .gr-f{flex:1;min-height:0;overflow:auto;position:relative}.gr-f img{display:block;max-width:none;cursor:zoom-in}body.gr-auf{overflow:hidden}

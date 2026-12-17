@@ -1,5 +1,6 @@
-/* Unterlagen zu einer Abrechnung nebeneinander: Montagebericht und Abrechnung aus dem Postfach, Rechnung aus Lexware.
-   Welche Mail wozu gehört: lohn/belege<Jahr> = { z: { key: { b: [[threadId, Tag], …], a: [threadId, msgId, …], r: [[lexId, art], …] } }, form: { msgId: [Anhang-Nr.] } }
+/* Unterlagen zu einer Abrechnung nebeneinander: Montagebericht, Sichtabnahme und Abrechnung aus dem Postfach, Rechnung aus Lexware.
+   Welche Mail wozu gehört: lohn/belege<Jahr> = { z: { key: { b: [[threadId, Tag], …], a: [threadId, msgId, …], r: [[lexId, art], …],
+   s: [[threadId, msgId, Anhang-Nr.], …] Sichtabnahmen, sv: ebenso, aber nur verschickt und ohne Unterschrift } }, form: { msgId: [Anhang-Nr.] } }
    (nur in der Datenbank, nur Inhaber). Fehlt ein Eintrag, wird im Postfach der Montage-App und dann in Gmail gesucht. */
 "use strict";
 S.belege = {};
@@ -83,8 +84,8 @@ function gross(url, name) {
   const schluss = k("Schließen", zu), el = h("div", { class: "gr", role: "dialog", "aria-modal": "true", "aria-label": name }, h("div", { class: "gr-k" }, k("−", () => { zoom = Math.max(1, zoom / 1.5); stell(); }, "Kleiner"), k("+", () => { zoom = Math.min(6, zoom * 1.5); stell(); }, "Größer"), k("Drehen", () => { dreh = (dreh + 90) % 360; stell(); }), h("span", { class: "sp" }), schluss), feld);
   bild.addEventListener("load", stell); bild.addEventListener("click", () => { zoom = zoom > 1 ? 1 : 2.2; stell(); }); addEventListener("resize", stell); addEventListener("keydown", taste); document.body.classList.add("gr-auf"); document.body.append(el); stell(); schluss.focus();
 }
-const pdfZeigen = (url, name) => [BREIT.matches && navigator.pdfViewerEnabled ? h("iframe", { class: "u-pdf", src: url + "#toolbar=0&navpanes=0&view=FitH", title: name }) : null, h("a", { class: "btn sm " + (BREIT.matches ? "ghost" : "pri"), href: url, target: "_blank", rel: "noopener", text: BREIT.matches ? "Groß öffnen" : "PDF öffnen" })];
-const anhangEl = (m, i) => { const a = m.attachments[i], pdf = typVon(a) === "application/pdf"; return h("div", { class: "u-blatt" }, spaeter(pdf ? "PDF wird geladen …" : "Bild wird geladen …", () => anhang(m, i), url => pdf ? pdfZeigen(url, a.filename) : h("button", { class: "u-bild", onclick: () => gross(url, a.filename), "aria-label": a.filename + " groß ansehen" }, h("img", { src: url, alt: a.filename })))); };
+const pdfZeigen = (url, name, seite) => [BREIT.matches && navigator.pdfViewerEnabled ? h("iframe", { class: "u-pdf", src: url + "#toolbar=0&navpanes=0&view=FitH" + (seite ? "&page=" + seite : ""), title: name }) : null, h("a", { class: "btn sm " + (BREIT.matches ? "ghost" : "pri"), href: url, target: "_blank", rel: "noopener", text: BREIT.matches ? "Groß öffnen" : "PDF öffnen" })];
+const anhangEl = (m, i, seite) => { const a = m.attachments[i], pdf = typVon(a) === "application/pdf"; return h("div", { class: "u-blatt" }, spaeter(pdf ? "PDF wird geladen …" : "Bild wird geladen …", () => anhang(m, i), url => pdf ? pdfZeigen(url, a.filename, seite) : h("button", { class: "u-bild", onclick: () => gross(url, a.filename), "aria-label": a.filename + " groß ansehen" }, h("img", { src: url, alt: a.filename })))); };
 // Viele Anhänge nicht auf einmal laden: Handy und Postfach haben Grenzen
 function stapel(l, sofort, wort) {
   const el = h("div"), zeig = n => { const b = l.slice(0, n).map(x => anhangEl(...x)); el.append(...b); l = l.slice(n); if (l.length) { const k = h("button", { class: "btn sm ghost block", onclick: () => { k.remove(); zeig(6); }, text: `${sofort ? "Weitere " : ""}${l.length} ${l.length === 1 ? wort[0] : wort[1]} zeigen` }); el.append(k); } }; zeig(sofort); return el;
@@ -94,11 +95,40 @@ function berichtEl(z) {
   return spaeter("Bericht wird gesucht …", () => berichtMails(z), l => {
     if (!l.length) return h("div", { class: "small mute", text: "Zu diesem Auftrag liegt kein Montagebericht im Postfach." });
     const platz = h("div"), zeig = i => { U.uMail = { key: z.key, i }; wahl?.replaceChildren(...l.map(([, d], j) => h("button", { class: "fp" + (i === j ? " on" : ""), "aria-pressed": String(i === j), onclick: () => zeig(j), text: tag(d) })));
-      platz.replaceChildren(spaeter("Bericht wird geladen …", () => verlauf(l[i][0]), ms => { const form = S.belege[String(z.d).slice(0, 4)]?.form || {}, eigene = ms.filter(m => !vonMeta(m)), alleA = eigene.flatMap(m => (m.attachments || []).map((a, j) => [m, j])).filter(([m, j]) => /^image\/|pdf$/i.test(typVon(m.attachments[j])));
+      platz.replaceChildren(spaeter("Bericht wird geladen …", () => verlauf(l[i][0]), ms => { const form = S.belege[String(z.d).slice(0, 4)]?.form || {}, sicht = eintragZu(z)?.s || [], eigene = ms.filter(m => !vonMeta(m)), alleA = eigene.flatMap(m => (m.attachments || []).map((a, j) => [m, j])).filter(([m, j]) => /^image\/|pdf$/i.test(typVon(m.attachments[j])) && !sicht.some(s => s[1] === m.id && s[2] === j));
         const blatt = ([m, j]) => form[m.id] ? form[m.id].includes(j) : istFormular(m.attachments[j].filename), f = alleA.length === 1 ? alleA : alleA.filter(blatt), fotos = alleA.filter(x => !f.includes(x));
-        return [h("div", { class: "u-mail" }, h("b", { text: eigene[0]?.subject || "Ohne Betreff" }), klein("geschickt am " + tag(Date.parse(eigene[0]?.date || l[i][1])))), f.length ? stapel(f, 3, ["Seite", "Seiten"]) : h("div", { class: "small mute", style: "margin:8px 0", text: "Kein Formular angehängt, der Bericht steht im Text der Mail." }), ...eigene.map(m => mailText(ohneZitat(m.plaintextBody))), fotos.length ? stapel(fotos, 0, ["Foto", "Fotos"]) : null]; })); };
+        return [h("div", { class: "u-mail" }, h("b", { text: eigene[0]?.subject || "Ohne Betreff" }), klein("geschickt am " + tag(Date.parse(eigene[0]?.date || l[i][1])))), f.length ? stapel(f, 3, ["Seite", "Seiten"]) : h("div", { class: "small mute", style: "margin:8px 0", text: sicht.some(s => eigene.some(m => m.id === s[1])) && !fotos.length ? "In dieser Mail ist nur die Sichtabnahme." : "Kein Formular angehängt, der Bericht steht im Text der Mail." }), ...eigene.map(m => mailText(ohneZitat(m.plaintextBody))), fotos.length ? stapel(fotos, 0, ["Foto", "Fotos"]) : null]; })); };
     const wahl = l.length > 1 ? h("div", { class: "fzeile u-wahl", "aria-label": "Mehrere Berichte" }) : null; zeig(U.uMail?.key === z.key && l[U.uMail.i] ? U.uMail.i : 0); return [wahl, platz];
   });
+}
+/* Sichtabnahme: fest zugeordnet, in der Montage-App unterschrieben oder vom Bauleiter zurückgeschickt */
+const istSicht = n => /sichtabnahme|sichtnahme|abnahme|zustands?fest/i.test(n || "");
+function sichtStand(z) {
+  const e = eintragZu(z) || {}, os = (z.oIds || []).map(id => S.orders[id]).filter(Boolean), da = new Set([...(e.s || []), ...(e.sv || [])].map(x => x[1]));
+  const ml = Object.values(S.mails).filter(m => m.threadId && (z.oIds || []).includes(m.auftragId) && (m.anh || []).some(a => istSicht(a.name)) && !da.has(m.msgId)).sort((a, b) => b.datum - a.datum);
+  const r = { fest: e.s || [], verschickt: e.sv || [], zurueck: ml.filter(m => !m.aus), anMeta: ml.filter(m => m.aus && /@meta\.de/i.test(m.an || "")), unter: os.filter(o => o.unterschrift), datei: os.filter(o => !o.unterschrift && o.abnahmeDatei), papier: os.filter(o => !o.unterschrift && !o.abnahmeDatei && o.abnahmePapier), anfrage: os.filter(o => o.abnahmeAnfrage && !o.unterschrift && !o.abnahmeDatei && !o.abnahmePapier) };
+  return Object.values(r).some(l => l.length) ? r : null;
+}
+const ausLager = id => einmal("s" + id, async () => { const b = await server.datei(id); return { url: URL.createObjectURL(b), typ: b.type }; });
+const lagerEl = (id, name, klasse = "") => h("div", { class: "u-blatt " + klasse }, spaeter("Bild wird geladen …", () => ausLager(id), ({ url, typ }) => /pdf/i.test(typ) ? pdfZeigen(url, name) : h("button", { class: "u-bild", onclick: () => gross(url, name), "aria-label": name + " groß ansehen" }, h("img", { src: url, alt: name }))));
+function sichtEl(z) {
+  const r = sichtStand(z), l = [], kopf = (t, u) => h("div", { class: "u-mail" }, h("b", { text: t }), u ? klein(u) : null), proTag = d => tag(typeof d === "number" ? d : Date.parse(d));
+  // Anhänge einer Mail; ohne Nummer alle, die wie eine Sichtabnahme heißen
+  const ausMail = (t, id, nrn, titel, text) => spaeter("Sichtabnahme wird geladen …", () => verlauf(t), ms => { const m = ms.find(x => x.id === id); if (!m) return h("div", { class: "small mute", text: "Die Mail mit der Sichtabnahme wurde im Postfach nicht gefunden." });
+    return [kopf(titel, (vonMeta(m) ? "von meta am " : /^"?JD\b/i.test(m.sender || "") ? "geschickt am " : "vom Bauleiter am ") + proTag(m.date)), ...(nrn || (m.attachments || []).map((a, j) => j).filter(j => istSicht(m.attachments[j].filename))).map(j => anhangEl(m, j)), text ? mailText(ohneZitat(m.plaintextBody)) : null]; });
+  const gruppen = x => [...x.reduce((g, [t, m, j]) => g.set(m, [t, m, [...(g.get(m)?.[2] || []), j]]), new Map()).values()];
+  r.unter.forEach(o => { const u = o.unterschrift, bm = Object.values(S.mails).filter(m => m.aus && m.threadId && m.auftragId === o.id && /@meta\.de/i.test(m.an || "") && m.datum >= u.am && (m.anh || []).some(a => /^Montagebericht.*\.pdf$/i.test(a.name || ""))).sort((a, b) => b.datum - a.datum)[0];
+    l.push(banner("ok", `Unterschrieben von ${u.name || "unbekannt"} am ${tag(u.am)}.`));
+    if (u.assetId) l.push(lagerEl(u.assetId, "Unterschrift " + (u.name || ""), "u-sign"));
+    if (bm) l.push(spaeter("Sichtabnahme wird geladen …", () => verlauf(bm.threadId), ms => { const m = ms.find(x => x.id === bm.msgId), j = (m?.attachments || []).findIndex(a => /^Montagebericht.*\.pdf$/i.test(a.filename)); return j < 0 ? null : [klein("Seite 2 im Montagebericht-PDF"), anhangEl(m, j, 2)]; })); });
+  r.datei.forEach(o => { l.push(banner("ok", `Sichtabnahme vom ${tag(o.abnahmeDatei.am)} aus der Montage-App.`), lagerEl(o.abnahmeDatei.assetId, "Sichtabnahme " + o.nr)); });
+  r.papier.forEach(() => l.push(banner("info", "Auf Papier erledigt. In der Montage-App liegt kein Bild davon.")));
+  gruppen(r.fest).forEach(([t, m, j]) => l.push(ausMail(t, m, j, "Unterschriebene Sichtabnahme")));
+  if (!r.unter.length) r.anfrage.forEach(o => { const a = o.abnahmeAnfrage; if (!r.fest.length && !r.zurueck.length) l.push(banner("warn", `Am ${tag(a.am)} an den Bauleiter geschickt, noch keine Antwort.${a.frist ? ` Frist: ${tag(a.frist)}.` : ""}`)); });
+  r.zurueck.forEach(m => l.push(ausMail(m.threadId, m.msgId, null, "Antwort vom Bauleiter", true)));
+  r.anMeta.forEach(m => l.push(ausMail(m.threadId, m.msgId, null, "An meta geschickt")));
+  if (!r.fest.length && r.verschickt.length) { l.push(banner("warn", "Nur verschickt. Eine unterschriebene Fassung liegt nicht im Postfach.")); gruppen(r.verschickt).forEach(([t, m, j]) => l.push(ausMail(t, m, j, "An den Bauleiter geschickt"))); }
+  return h("div", null, l);
 }
 function abrechnungEl(z) {
   if (z.offen) return h("div", { class: "small mute", text: "Dazu liegt keine Abrechnung von meta im Postfach." });
@@ -124,12 +154,13 @@ function rechnungEl(z) {
         return h("div", { class: "u-rg" }, h("div", { class: "row between" }, h("b", { text: b.nr || "Ohne Nummer" }), chip(ton, t)), kv(["Datum", tag(b.datum)], ["Netto", h("b", { text: b.netto != null ? fmtEUR(b.netto) : "–" })], b.betrag != null && Math.abs(b.betrag - (b.netto || 0)) > .01 ? ["Brutto", fmtEUR(b.betrag)] : null), mailText(text), pdf, h("a", { class: "btn sm ghost", href: LEX_LINK + encodeURIComponent(b.id), target: "_blank", rel: "noopener", text: "In Lexware öffnen ↗" })); }), fuss];
   });
 }
-const U_TEILE = [["b", "Bericht", "Montagebericht", berichtEl], ["a", "Abrechnung", "Abrechnung von meta", abrechnungEl], ["r", "Rechnung", "Rechnung aus Lexware", rechnungEl]];
-/* Am großen Bildschirm alle drei nebeneinander, am Handy zum Umschalten. Geladen wird nur, was man sieht.
+const U_TEILE = [["b", "Bericht", "Montagebericht", berichtEl], ["s", "Abnahme", "Sichtabnahme", sichtEl], ["a", "Abrechnung", "Abrechnung von meta", abrechnungEl], ["r", "Rechnung", "Rechnung aus Lexware", rechnungEl]];
+/* Am großen Bildschirm alle nebeneinander, am Handy zum Umschalten. Geladen wird nur, was man sieht. Die Sichtabnahme erscheint nur, wenn es eine gibt oder eine angefragt ist.
    z = { key, nr, d, s, b, offen, fid, oIds, summen } */
 function unterlagen(z) {
-  const feld = U_TEILE.map(([k, , t, bau]) => { const el = h("section", { class: "u-t", "data-teil": k }, h("h4", { text: t })); let da = false; return { k, el, zeig: () => { if (!da) { da = true; el.append(bau(z)); } } }; });
-  const leiste = h("div", { class: "seg u-seg" }), stell = () => { const an = U.uTeil || "b"; feld.forEach(f => { f.el.classList.toggle("an", f.k === an); if (BREIT.matches || f.k === an) f.zeig(); });
-    leiste.replaceChildren(...U_TEILE.map(([k, t]) => h("button", { type: "button", class: an === k ? "on" : "", "aria-pressed": String(an === k), onclick: () => { U.uTeil = k; stell(); }, text: t }))); };
-  stell(); return h("section", { class: "card unterlagen" }, h("h3", { text: "Unterlagen nebeneinander" }), leiste, h("div", { class: "u-g" }, feld.map(f => f.el)));
+  const sicht = !!sichtStand(z), teile = U_TEILE.filter(([k]) => k !== "s" || sicht);
+  const feld = teile.map(([k, , t, bau]) => { const el = h("section", { class: "u-t", "data-teil": k }, h("h4", { text: t })); let da = false; return { k, el, zeig: () => { if (!da) { da = true; el.append(bau(z)); } } }; });
+  const leiste = h("div", { class: "seg u-seg" }), stell = () => { const an = teile.some(([k]) => k === U.uTeil) ? U.uTeil : "b"; feld.forEach(f => { f.el.classList.toggle("an", f.k === an); if (BREIT.matches || f.k === an) f.zeig(); });
+    leiste.replaceChildren(...teile.map(([k, t]) => h("button", { type: "button", class: an === k ? "on" : "", "aria-pressed": String(an === k), onclick: () => { U.uTeil = k; stell(); }, text: t }))); };
+  stell(); return h("section", { class: "card unterlagen" }, h("h3", { text: "Unterlagen nebeneinander" }), leiste, h("div", { class: "u-g" + (sicht ? " vier" : "") }, feld.map(f => f.el)), sicht ? null : h("div", { class: "small mute u-ohne", text: "Zu diesem Auftrag wurde keine Sichtabnahme gefunden." }));
 }
