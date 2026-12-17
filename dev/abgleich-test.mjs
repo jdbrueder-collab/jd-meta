@@ -2,7 +2,7 @@
 import { readFileSync } from "node:fs";
 import assert from "node:assert/strict";
 const lies = (f) => readFileSync(new URL(f, import.meta.url), "utf8");
-const A = new Function(lies("../regeln.js") + "\n" + lies("../statistik.js") + "\nreturn { S, abgleich, abrGruppe, buchStand, buchAuftraege, verfasserVon, abrFehler, statistik };")();
+const A = new Function(lies("../regeln.js") + "\n" + lies("../statistik.js") + "\nreturn { S, abgleich, abrGruppe, buchStand, buchAuftraege, verfasserVon, abrFehler, statistik, phase };")();
 const { daten } = await import("./testdaten.mjs");
 Object.assign(A.S, daten());
 const k = (id) => A.buchStand(A.S.orders[id]).k;
@@ -25,4 +25,6 @@ assert.deepEqual([z["test-b@meta.de"].geprueft, z["test-b@meta.de"].fehler], [2,
 assert.equal(z["test-c@meta.de"].fehler, 0);
 assert.equal(st.zeilen[0].key, "test-b@meta.de", "meiste Fehler zuerst");
 assert.equal(st.ohneVergleich, 1);
+const ph = (id) => A.phase(A.S.orders[id]);
+assert.deepEqual(["90010", "90011", "90012", "90013", "90003", "90001", "90007"].map(ph), ["offen", "abholbereit", "arbeit", "storniert", "fertig", "rechnung", "rechnung"]);
 console.log("alle Prüfungen bestanden");

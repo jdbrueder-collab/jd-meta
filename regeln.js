@@ -1,6 +1,8 @@
 // AUTOMATISCH ERZEUGT aus der Montage-App (dev/regeln-holen.mjs) – nicht von Hand ändern.
 // Regeln: Was steht im Montagebericht, was hat meta abgerechnet, was fehlt. S = { orders, fin, lohn, lohnPos }
 const S = { orders: {}, fin: {}, lohn: {}, lohnPos: [], settings: {} };
+// Diese Seite ist nur für Inhaber: Sicht des Chefs, keine Subunternehmer-Sonderfälle
+const can = { planen: () => true, finanzen: () => true, sub: () => false }, myId = () => "", gem = () => false;
 const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 const fmtEUR = n => (Number(n)||0).toLocaleString("de-DE",{style:"currency",currency:"EUR"});
 const nn = v => { const x=parseFloat(String(v??"").replace(",",".")); return isNaN(x)?0:x; };
@@ -103,3 +105,24 @@ const lexZeile=(f,o)=>{ const ort=String(o?.plzOrt||"").replace(/^\s*(?:[A-Z]{1,
 const summeText=f=>(Number(f?.summe)||0).toLocaleString("de-DE",{minimumFractionDigits:2,maximumFractionDigits:2,useGrouping:false});
 const BEAN_GRUENDE=["Kilometer fehlen / falsch","Position fehlt","Menge stimmt nicht","Geschosse / Etagen fehlen","Übernachtung fehlt","Mehraufwand fehlt"];
 const LEX_LINK="https://app.lexware.de/permalink/invoices/edit/";
+const PHASEN=[["alle","Alle"],["offen","Neu"],["abholbereit","Montagebereit"],["arbeit","Terminiert"],["fertig","Montiert"],["rechnung","Rechnung"],["erledigt","Erledigt"],["storniert","Storniert"]];
+const abgerechnet=o=>!!(o.abgerechnet || S.fin[o.id]);
+const geldStand=o=>{ const f=can.finanzen()?S.fin[o.id]:null; if(!f) return null; const st=f.rechnungStatus||"offen"; return st==="bezahlt"?"gruen":st==="versendet"?"rot":st==="erstellt"?"orange":"gelb"; };
+const geldOffen=o=>!!geldStand(o) && geldStand(o)!=="gruen";
+function istFertig(o){ return !!o.abschluss; }
+const aendAnteilFertig=o=>{ const a=o?.aenderung; return a?.art==="anteil" && (o.subAnteil?.[a.von]?.abgegebenAm||0)>(a.freiAm||0); }; // Anteil nach der Freigabe wieder abgegeben
+const aenderungFrei=o=>o?.aenderung?.status==="frei" && !aendAnteilFertig(o) && (o.aenderung.von===myId()||can.planen());
+const berichtAbgegeben=o=>!can.planen() && !aenderungFrei(o) && (gem(o)&&can.sub()?!!o.subAnteil?.[myId()]?.abgegebenAm:!!o.abschluss);
+const terminiert=o=>o.terminStatus==="fest" || !!o.einsatz || (o.zeiten||[]).length>0;
+const abhBereit=o=>o.prodStatus==="abholbereit" && !o.nichtVerplant;
+function running(o){ const z=(o.zeiten||[]); return z.length && !z[z.length-1].e; }
+const einfachBericht=o=>!!o?.berichtEinfach && !istFertig(o) && (!!o.berichtEinfachFest || (!running(o) && !o.einsatz?.startAm));
+function phase(o){
+  if(o.storniert) return "storniert";
+  if(gem(o) && can.sub() && (o.monteure||[]).includes(myId())) return o.subAnteil?.[myId()]?.abgegebenAm?(abgerechnet(o)?"erledigt":"fertig"):abgerechnet(o)&&!o.berichtFehlt?.[myId()]&&!o.nachgetragen?.[myId()]?"erledigt":terminiert(o)||istFertig(o)||o.berichtFehlt?.[myId()]||o.nachgetragen?.[myId()]?"arbeit":abhBereit(o)?"abholbereit":"offen"; // gemeinsamer Auftrag: Sub ist fertig, wenn sein Anteil abgegeben ist
+  if(abgerechnet(o) && !(o.berichtNachtragen && !istFertig(o))) return geldOffen(o)?"rechnung":"erledigt"; // Vergütung da (Ausnahme: Bericht wird nachgetragen → erst unter Terminiert) (Montageabrechnung von meta) → komplett erledigt
+  if(istFertig(o) || berichtVerschickt(o) || berichtAbgegeben(o)) return "fertig"; // Montagebericht geschrieben → Baustelle fertiggestellt, Vergütung steht noch aus
+  if(terminiert(o) || einfachBericht(o)) return "arbeit";
+  if(abhBereit(o)) return "abholbereit"; // Ware fertig – jetzt einplanen
+  return "offen";
+}

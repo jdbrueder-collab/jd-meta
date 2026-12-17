@@ -67,12 +67,24 @@ function anmelden() {
 
 /* ---------- Ansichten ---------- */
 const TON = { bericht: "amber", wartet: "neutral", abweichung: "red", pruefen: "amber", passt: "green", zurueck: "blue", rechnung: "blue", bezahlt: "green", ohnePos: "neutral", korrektur: "amber" };
-const TEXT = { bericht: "Nicht abgeschickt", wartet: "Wartet auf Abrechnung", abweichung: "Nicht korrekt", pruefen: "Selbst prüfen", passt: "Passt", zurueck: "Zurück an meta", rechnung: "Freigegeben", bezahlt: "Bezahlt", ohnePos: "Abgerechnet", korrektur: "Korrektur ist da" };
+const TEXT = { ...Object.fromEntries(Object.entries(BUCH).map(([k, v]) => [k, v[1]])), korrektur: "Korrektur von meta ist da" };
 const SICHT = [
-  ["pruefen", "Zu prüfen", k => ["abweichung", "passt", "pruefen", "korrektur"].includes(k), "red"], ["abweichung", "Nicht korrekt", k => k === "abweichung", "red"], ["passt", "Passt, freigeben", k => k === "passt", "amber"],
-  ["zurueck", "Zurück an meta", k => k === "zurueck", "blue"], ["wartet", "Wartet auf Abrechnung", k => k === "wartet", "blue"], ["bericht", "Bericht nicht abgeschickt", k => k === "bericht", "amber"],
-  ["rechnung", "Freigegeben und bezahlt", k => ["rechnung", "bezahlt", "ohnePos"].includes(k), "zero"], ["alle", "Alle Berichte", () => true, "zero"]];
+  ["pruefen", "Zu tun", k => ["abweichung", "passt", "pruefen", "korrektur"].includes(k), "red"], ["abweichung", "Bericht nicht korrekt", k => k === "abweichung", "red"], ["passt", "Passt", k => k === "passt", "amber"],
+  ["zurueck", "Bei meta", k => k === "zurueck", "blue"], ["wartet", "Wartet auf Abrechnung", k => k === "wartet", "blue"], ["bericht", "Nicht abgeschickt", k => k === "bericht", "amber"],
+  ["rechnung", "Rechnung", k => ["rechnung", "bezahlt", "ohnePos"].includes(k), "zero"], ["alle", "Alle Berichte", () => true, "zero"]];
 const stand = o => { const s = buchStand(o); return s.g && korrNeu(s.g.f) && (s.g.f.rechnungStatus || "offen") === "offen" ? { ...s, k: "korrektur", a: s.a || abgleich(s.g) } : s; };
+// Aufträge in denselben Bereichen wie in der Montage-App („Alle“ = alles, was noch nicht erledigt ist)
+const PHASE_TON = { offen: "neutral", abholbereit: "blue", arbeit: "blue", fertig: "amber", rechnung: "amber", erledigt: "green", storniert: "neutral" };
+const phaseText = k => (PHASEN.find(p => p[0] === k) || [k, k])[1];
+const imBuch = o => !o.storniert && o.berichtTyp !== "leerfahrt" && !!(o.abschluss || abrGruppe(o));
+const istBereich = k => k.startsWith("b-") && PHASEN.some(p => p[0] === k.slice(2));
+const nrSort = (a, b) => String(a.nr).localeCompare(String(b.nr), "de", { numeric: true });
+const kwVon = o => o.kw ? (o.jahr || 0) * 100 + +o.kw : 999999;
+function bereich(k) {
+  const l = Object.values(S.orders).filter(o => k === "alle" ? !["erledigt", "storniert"].includes(phase(o)) : phase(o) === k), fertig = ["fertig", "rechnung", "erledigt", "storniert"].includes(k);
+  return l.sort((a, b) => fertig ? (b.abschluss?.am || b.abgerechnetAm || 0) - (a.abschluss?.am || a.abgerechnetAm || 0) || nrSort(a, b) : kwVon(a) - kwVon(b) || nrSort(a, b));
+}
+const geldText = o => { const k = geldStand(o); return k ? { gelb: "Rechnung schreiben", orange: "Rechnung geschrieben", rot: "Versendet, kein Geldeingang", gruen: "Bezahlt" }[k] : ""; };
 let cache = null; const neu = () => { cache = null; zeichnen(); };
 const alle = () => cache || (cache = buchAuftraege().map(o => ({ o, s: stand(o) })));
 const passtSuche = o => !U.q || [o.nr, o.bauvorhaben, o.plzOrt, o.adresse].join(" ").toLowerCase().includes(U.q.toLowerCase());
@@ -80,7 +92,7 @@ const inSicht = k => alle().filter(r => (SICHT.find(x => x[0] === k) || SICHT[0]
 const mobil = () => matchMedia("(max-width: 980px)").matches;
 const geh = x => { location.hash = x; };
 function ausHash() { const t = decodeURIComponent(location.hash.slice(1)), [a, b] = t.split("~"); U.form = null;
-  if (a === "a" && b) { U.id = b; } else { U.id = ""; U.sicht = a === "statistik" || SICHT.some(x => x[0] === a) ? a : "pruefen"; } zeichnen(); $("#detail").scrollTop = 0; }
+  if (a === "a" && b) { U.id = b; } else { U.id = ""; U.sicht = a === "statistik" || SICHT.some(x => x[0] === a) || istBereich(a) ? a : "pruefen"; } zeichnen(); $("#detail").scrollTop = 0; }
 function zeichnen() {
   if (!U.bereit) { $("#side").replaceChildren(); $("#listHead").replaceChildren(h("div", { class: "lh-top" }, h("h2", { text: U.fehler ? "Nicht geladen" : "Wird geladen …" }))); $("#rows").replaceChildren(...(U.fehler ? [h("div", { class: "pad" }, h("div", { class: "alert" }, h("span", { text: U.fehler })))] : Array.from({ length: 6 }, () => h("div", { class: "skel" })))); $("#detail").replaceChildren(); return; }
   seite(); liste(); detail(); $("#main").dataset.view = U.id || U.sicht === "statistik" ? "detail" : "list";
@@ -91,19 +103,25 @@ function seite() {
   const ext = (l, url) => h("a", { class: "nav", href: url, target: "_blank", rel: "noopener", style: "text-decoration:none" }, h("span", { class: "nm", text: l }), h("span", { class: "ext", text: "↗" }));
   const p = navPunkte();
   $("#side").replaceChildren(h("div", { class: "nav-label", style: "padding-top:0", text: "Berichte & Abrechnungen" }), ...p.map(x => nav(U.sicht === x.k && U.sicht !== "statistik", x.l, x.n, x.ton, () => geh(x.k))),
+    h("div", { class: "nav-label", text: "Aufträge" }), ...PHASEN.map(([k, l]) => nav(U.sicht === "b-" + k, l, bereich(k).length, "zero", () => geh("b-" + k))),
     h("div", { class: "nav-label", text: "Auswertung" }), nav(U.sicht === "statistik", "Fehler je Verfasser", null, "", () => geh("statistik")),
     h("div", { class: "nav-label", text: "Verknüpft" }), ext("Montage-App", MONTAGE), ext("Lieferanten-Post", "https://claude.ai/artifact/R8NMHQPLb44b87upMk3Gov"));
 }
+function zeileEl(o, s) {
+  const f = s?.g?.f, ph = phase(o);
+  return h("button", { class: "row" + (U.id === o.id ? " on" : ""), onclick: () => geh("a~" + encodeURIComponent(o.id)) },
+    h("div", { class: "l1" }, h("span", { class: "who", text: "Auftrag " + o.nr }), h("span", { class: "when", text: s ? tag(f?.datum || o.berichtGesendetAm || o.abschluss?.am) : o.termin ? tag(o.termin) : o.kw ? `KW ${o.kw}/${o.jahr || ""}` : "" })),
+    h("div", { class: "subj", text: wo(o) || "–" }),
+    s?.k === "abweichung" ? h("div", { class: "subj", style: "color:var(--red)", text: "Fehlt: " + s.a.fehlt.map(z => `${posLabel(z.k)} (${fmtZahl(z.m)} statt ${fmtZahl(z.a)})`).join(", ") }) : null,
+    h("div", { class: "l3" }, h("span", { class: "betrag", text: f ? fmtEUR(f.summe) : o.abgerechnetMit || "" }), s ? pill(TON[s.k], TEXT[s.k]) : pill(PHASE_TON[ph], phaseText(ph))));
+}
 function liste() {
-  const s = U.sicht === "statistik" ? SICHT[0] : SICHT.find(x => x[0] === U.sicht), l = inSicht(s[0]).filter(r => passtSuche(r.o));
-  const sel = h("select", { class: "sel mob-nav", "aria-label": "Ansicht wählen", onchange: e => geh(e.target.value) }, navPunkte().map(x => h("option", { value: x.k, text: `${x.l} (${x.n})` })), h("option", { value: "statistik", text: "Statistik: Fehler je Verfasser" })); sel.value = s[0];
-  $("#listHead").replaceChildren(sel, h("div", { class: "lh-top", style: "padding-bottom:12px" }, h("h2", { text: s[1] }), h("span", { class: "sub", text: l.length + (l.length === 1 ? " Auftrag" : " Aufträge") })));
-  $("#rows").replaceChildren(...(l.length ? l.map(({ o, s }) => { const f = s.g?.f;
-    return h("button", { class: "row" + (U.id === o.id ? " on" : ""), onclick: () => geh("a~" + o.id) },
-      h("div", { class: "l1" }, h("span", { class: "who", text: o.nr }), h("span", { class: "when", text: tag(f?.datum || o.berichtGesendetAm || o.abschluss?.am) })),
-      h("div", { class: "subj", text: wo(o) || "–" }),
-      s.k === "abweichung" ? h("div", { class: "subj", style: "color:var(--red)", text: "Fehlt: " + s.a.fehlt.map(z => `${posLabel(z.k)} (${fmtZahl(z.m)} statt ${fmtZahl(z.a)})`).join(", ") }) : null,
-      h("div", { class: "l3" }, h("span", { class: "betrag", text: f ? fmtEUR(f.summe) : "" }), pill(TON[s.k], TEXT[s.k]))); }) : [h("div", { class: "empty", text: U.q ? "Nichts gefunden." : "Hier ist gerade nichts." })]));
+  const b = istBereich(U.sicht) ? U.sicht.slice(2) : "", s = U.sicht === "statistik" || b ? SICHT[0] : SICHT.find(x => x[0] === U.sicht);
+  // Die Suche geht wie in der Montage-App über alle Aufträge, auch erledigte und stornierte
+  const l = U.q ? Object.values(S.orders).filter(passtSuche).sort(nrSort).map(o => ({ o, s: imBuch(o) ? stand(o) : null })) : b ? bereich(b).map(o => ({ o, s: null })) : inSicht(s[0]);
+  const sel = h("select", { class: "sel mob-nav", "aria-label": "Ansicht wählen", onchange: e => geh(e.target.value) }, h("optgroup", { label: "Berichte & Abrechnungen" }, navPunkte().map(x => h("option", { value: x.k, text: `${x.l} (${x.n})` }))), h("optgroup", { label: "Aufträge" }, PHASEN.map(([k, n]) => h("option", { value: "b-" + k, text: `${k === "alle" ? "Alle Aufträge" : n} (${bereich(k).length})` }))), h("option", { value: "statistik", text: "Statistik: Fehler je Verfasser" })); sel.value = b ? U.sicht : s[0];
+  $("#listHead").replaceChildren(sel, h("div", { class: "lh-top", style: "padding-bottom:12px" }, h("h2", { text: U.q ? "Suche" : b ? (b === "alle" ? "Alle Aufträge" : phaseText(b)) : s[1] }), h("span", { class: "sub", text: l.length + (l.length === 1 ? " Auftrag" : " Aufträge") })));
+  $("#rows").replaceChildren(...(l.length ? l.map(x => zeileEl(x.o, x.s)) : [h("div", { class: "empty", text: U.q ? "Kein Auftrag gefunden." : "Hier ist gerade nichts." })]));
 }
 function detail() {
   const d = $("#detail"), w = h("div", { class: "detail-in" }); d.replaceChildren(w);
@@ -115,25 +133,27 @@ const kpi = (ton, k, v, s, auf) => h("button", { class: "card kpi " + ton, oncli
 function uebersicht(w) {
   const n = k => inSicht(k).length, ab = inSicht("abweichung"), eur = r2(ab.reduce((s, r) => s + abrFehler(r.s.g).eur, 0)), st = statistik(U.jahr), top = st.zeilen.find(z => z.key && z.fehler);
   w.append(h("div", { class: "ov-head" }, h("div", null, h("h1", { text: "Meta-Abrechnungen" }), h("p", { text: "Jede Abrechnung von meta wird Position für Position mit dem Montagebericht verglichen." }))),
-    h("div", { class: "kpis" }, kpi(n("abweichung") ? "red" : "ok", "Nicht korrekt", n("abweichung"), eur ? `rund ${fmtEUR(eur)} fehlen` : "nichts offen", () => geh("abweichung")), kpi(n("passt") ? "amber" : "ok", "Passt, freigeben", n("passt"), "bereit für Lexware Office", () => geh("passt")),
-      kpi("", "Zurück an meta", n("zurueck"), "wartet auf Korrektur", () => geh("zurueck")), kpi("", "Wartet auf Abrechnung", n("wartet"), "Bericht ist verschickt", () => geh("wartet"))),
+    h("div", { class: "kpis" }, kpi(n("abweichung") ? "red" : "ok", "Bericht nicht korrekt", n("abweichung"), eur ? `rund ${fmtEUR(eur)} fehlen` : "nichts offen", () => geh("abweichung")), kpi(n("passt") ? "amber" : "ok", "Passt", n("passt"), "bereit für Lexware Office", () => geh("passt")),
+      kpi("", "Bei meta", n("zurueck"), "wartet auf Korrektur", () => geh("zurueck")), kpi("", "Wartet auf Abrechnung", n("wartet"), "Bericht ist verschickt", () => geh("wartet"))),
     h("section", { class: "card" }, h("div", { class: "card-h" }, h("h3", { text: "Fehler je Verfasser " + U.jahr }), h("button", { class: "btn small ghost", onclick: () => geh("statistik"), text: "Statistik öffnen" })), h("div", { class: "note-box", text: st.geprueft ? `${st.falsch} von ${st.geprueft} geprüften Abrechnungen waren falsch.${top ? ` Die meisten Fehler: ${top.name} (${top.fehler}).` : ""}` : "Noch keine Abrechnungen zum Vergleichen." })));
 }
 
 /* ---------- Ein Auftrag: Bericht neben Abrechnung ---------- */
 function auftrag(w, o) {
-  const s = stand(o), g = s.g, f = g?.f, a = s.a || (g ? abgleich(g) : null), offen = !!g && (f.rechnungStatus || "offen") === "offen" && !f.beanstandet && s.k !== "korrektur";
+  const buch = imBuch(o), ph = phase(o), s = buch ? stand(o) : { k: "" }, g = s.g, f = g?.f, a = s.a || (g ? abgleich(g) : null), offen = !!g && (f.rechnungStatus || "offen") === "offen" && !f.beanstandet && s.k !== "korrektur";
   w.append(h("button", { class: "btn small back", onclick: () => geh(U.sicht), text: "‹ Zurück" }),
-    h("div", { class: "d-title" }, h("div", { class: "sline" }, pill(TON[s.k], TEXT[s.k], true)), h("h1", { text: "Auftrag " + o.nr }), h("div", { class: "d-meta" }, h("span", { text: wo(o) }))));
+    h("div", { class: "d-title" }, h("div", { class: "sline" }, pill(PHASE_TON[ph], phaseText(ph), true), buch ? pill(TON[s.k], TEXT[s.k], true) : null), h("h1", { text: "Auftrag " + o.nr }), h("div", { class: "d-meta" }, h("span", { text: wo(o) }))));
   const verf = g ? verfasserVon(g.fid) : null, namen = metaNamen();
   const zeile = (k, ...v) => h("div", { class: "srow" }, h("span", { class: "k", text: k }), h("div", { class: "v" }, ...v));
-  const karte = h("section", { class: "card" }, zeile("Bericht", h("span", { text: berichtVerschickt(o) ? "Abgeschickt am " + tag(o.berichtGesendetAm || o.abschluss?.am) : o.abschluss ? "Fertig, aber noch nicht abgeschickt" : "Kein Montagebericht in der Montage-App" })),
+  const neben = Object.entries(S.fin).filter(([k, x]) => ["abnahme", "nachtrag"].includes(x.art) && (x.auftragId || k.replace(/~.*/, "")) === o.id).map(([, x]) => x);
+  const karte = h("section", { class: "card" }, zeile("Auftrag", h("b", { text: o.nr }), h("div", { class: "facts" }, ...[["KW", o.kw ? `${o.kw}/${o.jahr || ""}` : ""], ["Termin", tag(o.termin)], ["Kabinen", o.kabinen], ["Vorgang", o.vorgang], ["Geld", geldText(o)]].filter(x => x[1]).map(([k, v]) => h("span", null, k + " ", h("b", { text: v })))), o.abgerechnetMit ? h("span", { class: "hintline", text: "Abgerechnet mit " + o.abgerechnetMit }) : null), zeile("Bericht", h("span", { text: berichtVerschickt(o) ? "Abgeschickt am " + tag(o.berichtGesendetAm || o.abschluss?.am) : o.abschluss ? "Fertig, aber noch nicht abgeschickt" : "Kein Montagebericht in der Montage-App" })),
     zeile("Abrechnung", h("span", { text: f ? `${fmtEUR(f.summe)} netto vom ${tag(f.datum)}${f.nr && f.nr !== o.nr ? ` (Nr. ${f.nr})` : ""}` : "Noch nicht da" }), g && g.ids.length > 1 ? h("span", { class: "hintline", text: "Gemeinsame Abrechnung für " + g.ids.map(i => S.orders[i].nr).join(", ") + ". Verglichen wird mit allen Berichten zusammen." }) : null));
   if (g) { const leute = Object.keys({ ...namen, ...Object.fromEntries(Object.values(S.mails).flatMap(m => [...metaAdr(m.von), ...(/Montageabrechnung/i.test(m.betreff || "") ? metaAdr(m.an) : [])]).map(x => [x, 1])) }).sort();
     const sel = h("select", { class: "sel", id: "verf", "aria-label": "Verfasser", onchange: async e => { const zu = { ...(S.verf.zu || {}) }, alt = S.verf; e.target.value ? zu[g.fid] = e.target.value : delete zu[g.fid]; S.verf = { ...S.verf, zu, am: Date.now() };
       try { await server.set("lohn", "metaverfasser", S.verf); toast("Verfasser gespeichert"); } catch (x) { S.verf = alt; toast("Nicht gespeichert: " + x.message); } neu(); } }, h("option", { value: "", text: verf.wie === "hand" ? "Automatisch erkennen" : verf.key ? `${namen[verf.key] || verf.key} (automatisch)` : "Nicht erkannt, bitte wählen" }), leute.filter(x => verf.wie === "hand" || x !== verf.key).map(x => h("option", { value: x, text: namen[x] ? `${namen[x]} (${x.split("@")[0]})` : x })));
     sel.value = verf.wie === "hand" ? verf.key : "";
     karte.append(zeile("Verfasser", sel, verf.wie === "kopie" ? h("span", { class: "hintline", text: "Vermutlich: Die Abrechnung kam von info@meta.de, diese Person stand mit im Empfängerfeld." }) : null)); }
+  neben.forEach(x => karte.append(zeile(x.art === "abnahme" ? "Sichtabnahme" : "Nachtrag", h("span", { text: `${fmtEUR(x.summe)} netto vom ${tag(x.datum)}` }))));
   w.append(karte);
 
   const box = (ton, t) => h("div", { class: "note-box " + ton, style: "white-space:pre-wrap", text: t });
@@ -236,7 +256,7 @@ function statistikSeite(w) {
 }
 
 /* ---------- Start ---------- */
-$("#q").addEventListener("input", e => { U.q = e.target.value.trim(); if (U.bereit) { if (U.sicht === "statistik" || mobil() && U.id) geh("alle"); else liste(); } });
+$("#q").addEventListener("input", e => { U.q = e.target.value.trim(); if (U.bereit) { if (mobil() && (U.id || U.sicht === "statistik")) geh("alle"); else liste(); } });
 window.addEventListener("hashchange", ausHash);
 (async () => {
   zeichnen();

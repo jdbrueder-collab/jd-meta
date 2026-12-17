@@ -18,6 +18,10 @@ export function daten() {
   abr("90006", alles, { korrigiertAus: { summe: alt.reduce((s, p) => s + p.gp, 0), datum: T - 6 * D, positionen: alt, beanstandet: { am: T - 5 * D, grund: "- Trennwände fehlen" } } }, { von: "Person B (Test) <test-b@meta.de>", an: "jd@example.com" });
   auf("90007", "04109 Neustadt"); ber("90007", voll); abr("90007", alles, { rechnungStatus: "versendet", rechnungsNr: "RE999" });
   auf("90008", "28195 Altdorf"); abr("90008", alles, {}, { an: "jd@example.com" });
+  orders["90010"] = { id: "90010", nr: "90010/1", bauvorhaben: "Beispielbau 10", plzOrt: "01067 Neuort", kw: 2, jahr: 2027, kabinen: "4", prodStatus: "offen", terminStatus: "offen" };
+  orders["90011"] = { ...orders["90010"], id: "90011", nr: "90011", prodStatus: "abholbereit" };
+  orders["90012"] = { ...orders["90010"], id: "90012", nr: "90012", terminStatus: "fest", termin: T + 5 * D };
+  orders["90013"] = { ...orders["90010"], id: "90013", nr: "R-90013", storniert: { am: T } };
   mails.m_b90002 = { msgId: "b90002", threadId: "tb90002", aus: true, von: "JD <jd@example.com>", an: "montagebericht@meta.de", datum: T - 8 * D, betreff: "Montagebericht 90002", auftragId: "90002", anh: [{ name: "Montagebericht_90002.pdf", mime: "application/pdf", size: 40000 }] };
   mails.m_n1 = { msgId: "n1", threadId: "tn1", von: "Person A (Test) <test-a@meta.de>", an: "jd@example.com", datum: T, betreff: "Hallo", auftragId: "", anh: [] };
   const lohnPos = [["auftragspauschale", "Auftragspauschale"], ["vorderfront", "Vorderfront"], ["trennwand", "Trennwand"], ["hotel_uebernachtung", "Übernachtung"]].map(([k, label]) => ({ k, label, einheit: "Stück" }));

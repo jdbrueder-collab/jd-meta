@@ -6,7 +6,8 @@ const lines = readFileSync(homedir() + "/jd-montage/original-claude.html", "utf8
 const NAMEN = ["esc", "fmtEUR", "nn", "r2", "fmtZahl", "leer", "PAUSCHALE", "istTest", "istReklaAuftrag", "berichtVerschickt", "leerKm", "samstage", "samstagPers",
   "hotelFahrten", "hotelKm", "sonderListe", "sonderFertig", "spaetDazu", "kontrPlus", "lohnMitKontrolle", "lohnFuerBericht", "summeMengen",
   "META_ART", "metaKey", "berichtMengen", "abrGruppe", "posLabel", "posEinheit", "korrNeu", "korrStand", "abgleich", "fehltText", "BUCH", "buchStand", "buchAuftraege",
-  "kundeVon", "KUNDEN", "kundeText", "UST_LU", "ustVon", "bruttoVon", "istLux", "lexZeile", "summeText", "BEAN_GRUENDE", "LEX_LINK"];
+  "kundeVon", "KUNDEN", "kundeText", "UST_LU", "ustVon", "bruttoVon", "istLux", "lexZeile", "summeText", "BEAN_GRUENDE", "LEX_LINK",
+  "PHASEN", "abgerechnet", "geldStand", "geldOffen", "istFertig", "aendAnteilFertig", "aenderungFrei", "berichtAbgegeben", "terminiert", "abhBereit", "running", "einfachBericht", "phase"];
 const out = [];
 for (const n of NAMEN) {
   const re = new RegExp(`^(?:const|let) ${n}\\s*=|^function ${n}\\(`);
@@ -21,6 +22,8 @@ for (const n of NAMEN) {
 const datei = `// AUTOMATISCH ERZEUGT aus der Montage-App (dev/regeln-holen.mjs) – nicht von Hand ändern.
 // Regeln: Was steht im Montagebericht, was hat meta abgerechnet, was fehlt. S = { orders, fin, lohn, lohnPos }
 const S = { orders: {}, fin: {}, lohn: {}, lohnPos: [], settings: {} };
+// Diese Seite ist nur für Inhaber: Sicht des Chefs, keine Subunternehmer-Sonderfälle
+const can = { planen: () => true, finanzen: () => true, sub: () => false }, myId = () => "", gem = () => false;
 ${out.join("\n")}
 `;
 writeFileSync(new URL("../regeln.js", import.meta.url), datei);

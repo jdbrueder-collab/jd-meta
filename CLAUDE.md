@@ -7,3 +7,5 @@ Vergleicht die Montageberichte von JD Brüder mit den Montageabrechnungen von me
 - `statistik.js`: Verfasser von Hand (`lohn/metaverfasser`) → persönlicher Absender → zweite meta-Adresse im Empfängerfeld („vermutlich“).
 - `app.js`: Oberfläche und Schritte. Vor jedem Schreiben wird der Stand frisch geprüft (`nochOffen`).
 - Prüfen: `node dev/abgleich-test.mjs`. Auf localhost läuft die Seite mit erfundenen Daten (`dev/testdaten.mjs`), mit `?cloud` mit den echten.
+- Aufträge, Nummern, Bereiche (`PHASEN`, `phase`) und Bezeichnungen (`BUCH`) kommen aus der Montage-App, hier keine eigenen einführen.
+- Nach jeder Änderung die Zahl hinter `?v=` in `index.html` erhöhen, sonst zeigen Handys bis zu 10 Minuten alte Dateien.
