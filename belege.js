@@ -115,7 +115,7 @@ function sichtEl(z) {
   const r = sichtStand(z), l = [], kopf = (t, u) => h("div", { class: "u-mail" }, h("b", { text: t }), u ? klein(u) : null), proTag = d => tag(typeof d === "number" ? d : Date.parse(d));
   // Anhänge einer Mail; ohne Nummer alle, die wie eine Sichtabnahme heißen
   const ausMail = (t, id, nrn, titel, text) => spaeter("Sichtabnahme wird geladen …", () => verlauf(t), ms => { const m = ms.find(x => x.id === id); if (!m) return h("div", { class: "small mute", text: "Die Mail mit der Sichtabnahme wurde im Postfach nicht gefunden." });
-    return [kopf(titel, (vonMeta(m) ? "von meta am " : /^"?JD\b/i.test(m.sender || "") ? "geschickt am " : "vom Bauleiter am ") + proTag(m.date)), ...(nrn || (m.attachments || []).map((a, j) => j).filter(j => istSicht(m.attachments[j].filename))).map(j => anhangEl(m, j)), text ? mailText(ohneZitat(m.plaintextBody)) : null]; });
+    return [kopf(titel, (vonMeta(m) ? "Mail von meta, " : /^"?JD\b/i.test(m.sender || "") ? "Mail von euch, " : "Mail vom Bauleiter, ") + proTag(m.date)), ...(nrn || (m.attachments || []).map((a, j) => j).filter(j => istSicht(m.attachments[j].filename))).map(j => anhangEl(m, j)), text ? mailText(ohneZitat(m.plaintextBody)) : null]; });
   const gruppen = x => [...x.reduce((g, [t, m, j]) => g.set(m, [t, m, [...(g.get(m)?.[2] || []), j]]), new Map()).values()];
   r.unter.forEach(o => { const u = o.unterschrift, bm = Object.values(S.mails).filter(m => m.aus && m.threadId && m.auftragId === o.id && /@meta\.de/i.test(m.an || "") && m.datum >= u.am && (m.anh || []).some(a => /^Montagebericht.*\.pdf$/i.test(a.name || ""))).sort((a, b) => b.datum - a.datum)[0];
     l.push(banner("ok", `Unterschrieben von ${u.name || "unbekannt"} am ${tag(u.am)}.`));
